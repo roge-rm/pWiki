@@ -14,29 +14,19 @@ pWiki is an offline Wikipedia reader for Windows CE and Palm OS. Pick the articl
 
 The HP 360LX has been tested on hardware. The Palm models listed here were tested in emulation with the same 68k build. The m125 and Dana used a 32 MiB FAT12 SD card. Both CLIÉs used an original 16 MB Memory Stick.
 
-Get the readers and starter ZIPs from the [PDA downloads page](https://hunke.ws/pda/). The larger collections and desktop card builder are on [GitHub Releases](https://github.com/roge-rm/pWiki/releases/latest).
+Get the readers from the [PDA downloads page](https://hunke.ws/pda/). The desktop card builder and both readers are on [GitHub Releases](https://github.com/roge-rm/pWiki/releases/latest).
 
 ## Prepare a card
 
-Use CompactFlash, SD or Memory Stick as listed above. Put the card in your computer and choose a collection.
-
-| Download | What goes on the card | Articles | Collection size |
-| --- | --- | ---: | ---: |
-| Starter ZIP for your platform | `sample.pwk` | 101 | 65 KiB |
-| `pWiki-128MB.zip` | `Wikipedia.pwk` | 1,001 | 116.5 MB |
-| `pWiki-1GB.zip` | `Wikipedia.pwk` | 10,000 | 881.1 MB |
-
-Copy the `.pwk` file to the top level of the card. Either Wikipedia ZIP works on both platforms if the collection fits on a card your device can read. Use the sample or [make a smaller collection](#make-your-own-collection) for a card with less room.
+Use CompactFlash, SD or Memory Stick as listed above. [Build a Wikipedia collection](#make-your-own-collection) and copy `Wikipedia.pwk` to the top level of the card.
 
 ### Windows CE
 
-Copy `pWiki.exe` to the card as well. It's in the Windows CE starter ZIP and both ready-to-copy Wikipedia ZIPs. Eject the card and put it in the HP 360LX. Open **Storage Card** in **My Handheld PC** and start `pWiki.exe`. Tap **Open** or press **Ctrl+O** and choose the `.pwk` file.
+Copy `pWiki.exe` to the card as well. It's in the Windows CE reader ZIP and the desktop card builder ZIP. Eject the card and put it in the HP 360LX. Open **Storage Card** in **My Handheld PC** and start `pWiki.exe`. Tap **Open** or press **Ctrl+O** and choose the `.pwk` file.
 
 ### Palm OS
 
-**Palm reader + sample** is a ZIP with `pWiki.prc` and `sample.pwk`. **Palm reader only** is the same PRC by itself. Use it if you already have a collection or are making one with the desktop builder.
-
-Install the PRC in the Palm's internal memory. Eject the card from your computer, put it in the Palm and open **pWiki** from **Applications**. pWiki looks for `Wikipedia.pwk` or `sample.pwk` on the card. Tap **Open** after swapping cards. If Applications shows only the card, choose **All** or **Unfiled** to see the pWiki icon.
+Install `pWiki.prc` in the Palm's internal memory. Eject the card from your computer, put it in the Palm and open **pWiki** from **Applications**. pWiki looks for `Wikipedia.pwk` on the card. Tap **Open** after swapping cards. If Applications shows only the card, choose **All** or **Unfiled** to see the pWiki icon.
 
 ## Read articles
 
@@ -58,18 +48,18 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 
 ## Make your own collection
 
-Extract `pWiki-card-builder.zip` on your computer. The builder needs Python 3.9 or newer with Tk. On Windows, open `Open card builder.cmd`. On Linux or macOS, run `python3 tools/card_picker.py` from the extracted folder.
+Extract `pWiki-card-builder.zip` on your computer. The builder needs Python with Tk and `libzim`. See the [kit instructions](KIT.md) for setup and terminal commands.
 
-1. Pick a preset or tick the packs you want. Choose **Introductions** or **Article sections** for each pack. The builder counts an article once if it's in several packs.
-2. Use **Browse…** to choose an output folder. Compare **Card files** with the free space on your card. To build directly to a mounted card of another size, choose **Use destination** under **Card capacity** and select the card.
-3. Click **Build card**. If the catalogue includes a download address, the builder gets the selected packs. The extracted builder keeps them in its own `cache/packs` folder and reuses them on later builds.
-4. If you built to a folder, copy `Wikipedia.pwk` to the top level of the card. Copy `pWiki.exe` as well for Windows CE. Install the Palm PRC separately.
+1. Open **Choose source…** to pick an English Wikipedia snapshot from Kiwix. The picker shows each snapshot's date and download size. Use **Use local ZIM…** if you have a copy already.
+2. Pick a preset or tick the topics you want. Choose **Introductions** or **Article sections** for each topic. Use **Add title list…** to include your own list of titles or English Wikipedia URLs.
+3. Choose an output folder and click **Build card**. The builder downloads the selected ZIM if needed and keeps it in `cache/zim` inside the extracted builder folder. It checks the card size after extracting the articles and reports titles it couldn't find.
+4. Copy `Wikipedia.pwk` to the top level of the card. Copy `pWiki.exe` as well for Windows CE. Install the Palm PRC separately.
 
-For offline use or a catalogue without a download address, put the `.pwpack` files beside `catalogue.json`. Use **Choose catalogue…** to open a different catalogue file or URL.
+The ZIM stays on your computer. The English Best of Wikipedia with introductions is about 300 MB. The full English Wikipedia without pictures can take tens of GB. The picker shows the estimated download size before you build.
 
-![The card builder showing selected packs, card size and download size](doc/screenshots/card-builder-downloads.png)
+A Kiwix `mini` source has introductions. Choose `nopic` for article sections. Use **Refresh Kiwix sources** to check for newer snapshots. [Kiwix catalogue](https://get.kiwix.org/en/solutions/catalog/)
 
-Use **Add title list…** to add articles from a local English Wikipedia ZIM. Give it a UTF-8 file with one title or Wikipedia URL per line. This needs Python's `libzim` package. Run `python3 tools/card_builder.py` for the terminal picker. See the [kit instructions](KIT.md).
+![The card builder showing the Kiwix source, selected titles and download size](doc/screenshots/card-builder-kiwix.png)
 
 ## Build from source
 
@@ -101,19 +91,17 @@ Run `make sample` to build `/srv/debug/pWiki/ce/sample.pwk` for either platform.
 
 ## Make the download kit
 
-Prepare a download folder from the checked card builds:
+Build the Windows CE reader, then package the desktop tools.
 
 ```sh
-heavy build python3 tools/package_kit.py
+python3 tools/package_kit.py
 ```
 
-This creates the desktop kit, the 128 MB and 1 GB card ZIPs, and the separate topic packs in `/srv/debug/pWiki/downloads`. Use `--output` for a different download folder.
+This creates `pWiki-card-builder.zip` in `/srv/debug/pWiki/tools-kit`. The ZIP contains the builder, title lists and the Windows CE reader. Use `--exe` for a different reader build or `--output` for a different download folder.
 
-To make the builder download packs automatically, pass `--pack-base-url` with the address where the matching `.pwpack` files will be hosted. For packs on GitHub, use the URL for the specific release, such as `https://github.com/roge-rm/pWiki/releases/download/v0.6.0/`.
+## Build a Wikipedia card from a local ZIM
 
-## Build a Wikipedia card from a ZIM
-
-Use Python 3.9 or newer with the `libzim` package and a local English Wikipedia ZIM. Pick a Kiwix `nopic` or `maxi` ZIM to keep article sections. A `mini` ZIM has introductions.
+Use Python with `libzim` and a local English Wikipedia ZIM. Pick a Kiwix `nopic` or `maxi` ZIM to keep article sections. A `mini` ZIM has introductions.
 
 Make a UTF-8 text file with one title or English Wikipedia article URL per line. Lines starting with `#` and blank lines are ignored. Use `pWiki.exe` from the desktop kit or a Windows CE build as the script’s `--exe` input.
 

@@ -1,4 +1,6 @@
-# Downloadable pWiki packs
+# Legacy pWiki packs
+
+The current [card builder](KIT.md) reads Kiwix ZIMs and builds collections locally. These commands are for exporting or assembling the previous `.pwpack` format.
 
 Start with a version 2 [pWiki archive](FORMAT.md) that has named packs. Export it with the snapshot name shown on its article source pages.
 

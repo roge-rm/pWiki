@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Choose pWiki packs and build a card from a desktop window."""
+"""Choose Wikipedia topics and build a pWiki card from a desktop window."""
 
 import argparse
 from pathlib import Path
@@ -8,10 +8,10 @@ from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
-from card_builder import (
-    CardBuilder,
+from kiwix_source import list_sources
+from zim_card import (
+    ZimCardBuilder,
     DEFAULT_CACHE,
-    DEFAULT_CATALOGUE,
     DEFAULT_EXE,
     DEFAULT_OUTPUT,
     PRESETS,
@@ -30,12 +30,6 @@ TOP = "#163a3b"
 ERROR = "#9b3023"
 DETAIL = {"Introductions": "intro", "Article sections": "sections"}
 CAPACITY = {"128 MB": "128mb", "1 GB": "1gb", "Use destination": None}
-PACK_STATUS = {
-    "local": "Local",
-    "cached": "Cached",
-    "download": "Download",
-    "missing": "Missing",
-}
 
 
 def display_size(size):
@@ -43,28 +37,26 @@ def display_size(size):
 
 
 class CardPicker:
-    def __init__(self, window, catalogue, cache, executable, pack_directory=None):
+    def __init__(self, window, archive, cache, executable):
         self.window = window
-        self.source = str(catalogue)
         self.cache = cache
         self.executable = executable
-        self.pack_directory = pack_directory
         self.builder = None
+        self.sources = ()
+        self.source = None
         self.plan = None
         self.custom = None
-        self.custom_builder = None
         self.busy = None
         self.events = Queue()
-        self.pack_controls = {}
+        self.topic_controls = {}
         self.preset = tk.StringVar(value="128mb")
         self.card_capacity = tk.StringVar(value="128 MB")
         self.destination = tk.StringVar(value=str(DEFAULT_OUTPUT))
-        self.snapshot = tk.StringVar(value="Loading catalogue…")
+        self.snapshot = tk.StringVar(value="Choose a Wikipedia source")
         self.status = tk.StringVar()
         self.custom_summary = tk.StringVar()
         self.values = {name: tk.StringVar(value="—") for name in
-                       ("Articles", "Card files", "Download", "Free on destination",
-                        "Card space left")}
+                       ("Titles selected", "Source download", "Card files", "Free on destination")}
 
         window.title("pWiki Card Builder")
         window.geometry("960x710")
@@ -79,8 +71,11 @@ class CardPicker:
         self.set_styles()
         self.make_window()
         self.destination.trace_add("write", lambda *_: self.refresh())
-        self.load_catalogue(self.source, self.pack_directory)
-        window.after(70, self.poll)
+        if archive is None:
+            self.load_sources()
+        else:
+            self.load_source(archive=archive)
+        self.poll_id = window.after(70, self.poll)
 
     def set_styles(self):
         style = ttk.Style(self.window)
@@ -120,9 +115,8 @@ class CardPicker:
         ttk.Label(header, text="pWiki Card Builder", style="Title.TLabel").grid(sticky="w")
         ttk.Label(header, textvariable=self.snapshot, style="Snapshot.TLabel").grid(
             row=1, column=0, sticky="w", pady=(3, 0))
-        self.catalogue_button = ttk.Button(header, text="Choose catalogue…",
-                                           command=self.choose_catalogue)
-        self.catalogue_button.grid(row=0, column=1, rowspan=2, sticky="e")
+        self.source_button = ttk.Button(header, text="Choose source…", command=self.choose_source)
+        self.source_button.grid(row=0, column=1, rowspan=2, sticky="e")
 
         content = ttk.Frame(self.window, padding=(24, 16, 24, 14))
         content.pack(fill="both", expand=True)
@@ -148,9 +142,7 @@ class CardPicker:
         packs.grid(row=1, column=0, sticky="nsew", padx=(0, 16))
         packs.columnconfigure(0, weight=1)
         packs.rowconfigure(1, weight=1)
-        ttk.Label(packs, text="Topic packs", style="Section.TLabel").grid(sticky="w")
-        self.refresh_button = ttk.Button(packs, text="Refresh availability", command=self.refresh)
-        self.refresh_button.grid(row=0, column=0, sticky="e")
+        ttk.Label(packs, text="Topics", style="Section.TLabel").grid(sticky="w")
         listing = ttk.Frame(packs, style="Panel.TFrame")
         listing.grid(row=1, column=0, sticky="nsew", pady=(8, 0))
         listing.columnconfigure(0, weight=1)
@@ -206,40 +198,43 @@ class CardPicker:
         self.status_label.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0))
         self.status_label.bind("<Configure>", lambda event: self.status_label.configure(
             wraplength=max(1, event.width - 8)))
-        self.controls = [self.catalogue_button, self.custom_button, self.remove_button,
-                         self.refresh_button, self.capacity_control,
+        self.controls = [self.source_button, self.custom_button, self.remove_button,
+                         self.capacity_control,
                          self.output_entry, self.output_button, *self.preset_controls]
 
-    def populate_packs(self):
+    def populate_topics(self):
         saved = {key: (included.get(), mode.get())
-                 for key, (included, mode, *_controls) in self.pack_controls.items()}
+                 for key, (included, mode, *_controls) in self.topic_controls.items()}
         for child in self.rows.winfo_children():
             child.destroy()
-        self.pack_controls.clear()
-        for column, title in enumerate(("Pack", "Availability", "Article text")):
+        self.topic_controls.clear()
+        for column, title in enumerate(("Topic", "Article text")):
             ttk.Label(self.rows, text=title, style="PanelMuted.TLabel").grid(
                 row=0, column=column, sticky="w", padx=6, pady=(4, 6))
-        for row, (pack_id, pack) in enumerate(self.builder.catalogue.packs.items(), 1):
-            included, previous_mode = saved.get(pack_id, (False, "Article sections"))
+        modes = self.article_modes()
+        for row, (topic_id, topic) in enumerate(self.builder.topics.items(), 1):
+            included, previous_mode = saved.get(topic_id, (False, "Article sections"))
             selected = tk.BooleanVar(value=included)
-            mode = tk.StringVar(value=previous_mode)
-            availability = tk.StringVar()
-            check = ttk.Checkbutton(self.rows, text=f"{pack.name}  ({len(pack.article_ids):,})",
+            mode = tk.StringVar(value=previous_mode if previous_mode in modes else modes[0])
+            check = ttk.Checkbutton(self.rows, text=f"{topic.name}  ({len(topic.titles):,})",
                                     variable=selected, style="Panel.TCheckbutton",
                                     command=self.change_selection)
             check.grid(row=row, column=0, sticky="ew")
-            label = ttk.Label(self.rows, textvariable=availability, style="PanelMuted.TLabel")
-            label.grid(row=row, column=1, sticky="w", padx=6)
-            detail = ttk.Combobox(self.rows, textvariable=mode, width=14, values=tuple(DETAIL),
+            detail = ttk.Combobox(self.rows, textvariable=mode, width=14, values=modes,
                                   state="readonly")
-            detail.grid(row=row, column=2, sticky="w", padx=6, pady=3)
+            detail.grid(row=row, column=1, sticky="w", padx=6, pady=3)
             detail.bind("<<ComboboxSelected>>", self.change_selection)
-            self.pack_controls[pack_id] = selected, mode, check, detail, availability
-            for item in (check, label, detail):
+            self.topic_controls[topic_id] = selected, mode, check, detail
+            for item in (check, detail):
                 item.bind("<MouseWheel>", self.scroll)
                 item.bind("<Button-4>", self.scroll)
                 item.bind("<Button-5>", self.scroll)
         self.canvas.yview_moveto(0)
+
+    def article_modes(self):
+        if self.source is not None and "_mini_" in self.source.filename:
+            return ("Introductions",)
+        return tuple(DETAIL)
 
     def scroll(self, event):
         direction = -1 if event.num == 4 or event.delta > 0 else 1
@@ -258,43 +253,54 @@ class CardPicker:
                 return
             self.card_capacity.set(next(label for label, preset in CAPACITY.items()
                                         if preset == key))
-            for pack_id, (selected, mode, *_controls) in self.pack_controls.items():
-                selected.set(pack_id in selection)
-                mode.set("Introductions" if selection.get(pack_id) == "intro" else "Article sections")
+            modes = self.article_modes()
+            for topic_id, (selected, mode, *_controls) in self.topic_controls.items():
+                selected.set(topic_id in selection)
+                mode.set("Introductions" if selection.get(topic_id) == "intro" or len(modes) == 1
+                         else "Article sections")
         self.refresh()
 
     def change_selection(self, _event=None):
         self.preset.set("custom")
         self.refresh()
 
-    def choose_catalogue(self):
-        dialog, form = self.open_dialog("Choose catalogue")
-        source = tk.StringVar(value=self.source)
-        directory = tk.StringVar(value=str(self.pack_directory or ""))
-        self.file_field(form, 0, "Catalogue file or URL", source, (
-            ("pWiki catalogue", "*.json"), ("All files", "*")))
-        ttk.Label(form, text="Pack folder (optional)").grid(row=2, column=0, sticky="w",
-                                                            pady=(8, 3))
-        ttk.Entry(form, textvariable=directory).grid(row=3, column=0, sticky="ew")
+    def choose_source(self):
+        dialog, form = self.open_dialog("Choose Wikipedia source")
+        row = 0
+        if self.sources:
+            ttk.Label(form, text="English Wikipedia from Kiwix").grid(sticky="w", pady=(0, 6))
+            labels = [f"{source.label}  ·  {source.date}  ·  {display_size(source.size)}"
+                      for source in self.sources]
+            archives = ttk.Combobox(form, values=labels, width=max(46, min(80, max(map(len, labels)))),
+                                    state="readonly")
+            index = self.sources.index(self.source) if self.source in self.sources else 0
+            archives.current(index)
+            archives.grid(row=1, column=0, columnspan=3, sticky="ew")
+            row = 2
+
+            def accept():
+                source = self.sources[archives.current()]
+                dialog.destroy()
+                self.load_source(source=source)
+
+            ttk.Button(form, text="Use selected source", style="Primary.TButton",
+                       command=accept).grid(row=row, column=2, sticky="e", pady=(12, 0))
 
         def browse():
-            path = filedialog.askdirectory(parent=dialog, mustexist=True,
-                                           title="Choose a folder with downloaded packs")
-            if path:
-                directory.set(path)
-
-        ttk.Button(form, text="Browse…", command=browse).grid(
-            row=3, column=1, sticky="e", padx=(8, 0))
-
-        def accept():
-            value = source.get().strip()
-            if value:
-                pack_directory = directory.get().strip()
+            archive = filedialog.askopenfilename(parent=dialog, title="Choose a Wikipedia ZIM",
+                                                 filetypes=(("Wikipedia archive", "*.zim"),))
+            if archive:
                 dialog.destroy()
-                self.load_catalogue(value, pack_directory or None)
+                self.load_source(archive=Path(archive))
 
-        ttk.Button(form, text="Open catalogue", style="Primary.TButton",
-                   command=accept).grid(row=4, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        def reload():
+            dialog.destroy()
+            self.load_sources(reopen=True)
+
+        ttk.Button(form, text="Use local ZIM…", command=browse).grid(
+            row=row, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(form, text="Refresh Kiwix sources", command=reload).grid(
+            row=row, column=1, sticky="w", padx=8, pady=(12, 0))
 
     def open_dialog(self, title):
         dialog = tk.Toplevel(self.window)
@@ -323,40 +329,40 @@ class CardPicker:
         dialog, form = self.open_dialog("Add title list")
         name = tk.StringVar(value="My articles")
         titles = tk.StringVar()
-        zim = tk.StringVar()
-        mode = tk.StringVar(value="Article sections")
-        ttk.Label(form, text="Pack name").grid(row=0, column=0, sticky="w")
+        modes = self.article_modes()
+        mode = tk.StringVar(value=modes[-1])
+        if self.custom is not None:
+            previous_name, previous_mode, previous_path = self.custom
+            name.set(previous_name)
+            titles.set(str(previous_path))
+            mode.set(next((label for label in modes if DETAIL[label] == previous_mode), modes[0]))
+        ttk.Label(form, text="Topic name").grid(row=0, column=0, sticky="w")
         ttk.Entry(form, textvariable=name).grid(row=1, column=0, sticky="ew", pady=(3, 0))
         self.file_field(form, 2, "Titles or Wikipedia URLs", titles, (
             ("Title list", "*.txt"), ("All files", "*")))
-        self.file_field(form, 4, "Local Wikipedia ZIM", zim, (
-            ("Wikipedia archive", "*.zim"), ("All files", "*")))
-        ttk.Label(form, text="Article text").grid(row=6, column=0, sticky="w", pady=(8, 3))
-        ttk.Combobox(form, textvariable=mode, values=tuple(DETAIL), state="readonly").grid(
-            row=7, column=0, sticky="w")
+        ttk.Label(form, text="Article text").grid(row=4, column=0, sticky="w", pady=(8, 3))
+        ttk.Combobox(form, textvariable=mode, values=modes, state="readonly").grid(
+            row=5, column=0, sticky="w")
 
         def accept():
             title_path = Path(titles.get().strip()).expanduser()
-            zim_path = Path(zim.get().strip()).expanduser()
-            pack_name = name.get().strip()
-            if not pack_name or not title_path.is_file() or not zim_path.is_file():
-                messagebox.showerror("Add title list", "Enter a name and choose both files.",
+            topic_name = name.get().strip()
+            if not topic_name or not title_path.is_file():
+                messagebox.showerror("Add title list", "Enter a topic name and choose a title list.",
                                      parent=dialog)
                 return
-            detail = DETAIL[mode.get()]
+            self.custom = topic_name, DETAIL[mode.get()], title_path
             dialog.destroy()
-            self.start("custom", "Reading local Wikipedia articles…",
-                       lambda report: self.builder.prepare_custom(
-                           pack_name, detail, title_path, zim_path, progress=report),
-                       context=pack_name)
+            self.custom_summary.set(topic_name)
+            self.custom_button.configure(text="Change title list…")
+            self.remove_button.pack(side="right")
+            self.change_selection()
 
         ttk.Button(form, text="Add list", style="Primary.TButton", command=accept).grid(
-            row=8, column=0, columnspan=2, sticky="e", pady=(12, 0))
+            row=6, column=0, columnspan=2, sticky="e", pady=(12, 0))
 
     def remove_custom(self):
         self.custom = None
-        self.custom_builder.close()
-        self.custom_builder = None
         self.custom_summary.set("")
         self.custom_button.configure(text="Add title list…")
         self.remove_button.pack_forget()
@@ -375,48 +381,24 @@ class CardPicker:
             value.set("—")
         if self.builder is None or self.busy is not None:
             return
-        selected = {}
-        missing = 0
-        manual_download = 0
         try:
-            for pack_id, (included, mode, _check, detail, availability) in self.pack_controls.items():
-                pack_status = self.builder.pack_status(pack_id)
-                pack = self.builder.catalogue.packs[pack_id]
-                label = PACK_STATUS[pack_status]
-                if pack_status in {"download", "missing"}:
-                    label = f"{label} {format_size(pack.size)}"
-                availability.set(label)
+            selected = {}
+            for topic_id, (included, mode, _check, detail) in self.topic_controls.items():
                 detail.state(["!disabled"] if included.get() else ["disabled"])
                 if included.get():
-                    selected[pack_id] = DETAIL[mode.get()]
-                    if pack_status == "missing":
-                        missing += 1
-                        manual_download += pack.size
+                    selected[topic_id] = DETAIL[mode.get()]
 
+            self.values["Source download"].set(display_size(self.builder.download_size))
             destination = self.destination.get().strip()
-            free = available_space(Path(destination).expanduser()) if destination else None
-            if free is not None:
-                self.values["Free on destination"].set(display_size(free))
+            if destination:
+                self.values["Free on destination"].set(
+                    display_size(available_space(Path(destination).expanduser())))
             if not selected and self.custom is None:
-                self.show_status("Choose at least one pack or title list.")
+                self.show_status("Choose at least one topic or title list.")
                 return
             plan = self.builder.plan(selected, custom=self.custom)
-            card_size = self.builder.card_size(plan)
-            self.values["Articles"].set(f"{plan.article_count:,}")
-            self.values["Card files"].set(format_size(card_size))
-            self.values["Download"].set(format_size(
-                self.builder.download_size(selected) + manual_download))
-            capacity = self.capacity()
-            if capacity is not None:
-                self.values["Card space left"].set(display_size(max(0, capacity - card_size)))
-            if missing:
-                self.show_status("Put the missing packs next to the catalogue or choose their folder.",
-                                 error=True)
-            elif capacity is not None and card_size > capacity:
-                self.show_status("The selection exceeds the chosen card capacity.", error=True)
-            elif free is not None and card_size > free:
-                self.show_status("There is too little free space at the destination.", error=True)
-            elif not destination:
+            self.values["Titles selected"].set(f"{plan.article_count:,}")
+            if not destination:
                 self.show_status("Choose a destination folder.")
             else:
                 self.plan = plan
@@ -443,15 +425,24 @@ class CardPicker:
                 "Replace card files", "Replace the existing pWiki files in this folder?",
                 parent=self.window, default="no"):
             return
+        download = self.builder.download_size
+        if download and not messagebox.askyesno(
+                "Download Wikipedia",
+                f"Download about {display_size(download)} from Kiwix to build the card?",
+                parent=self.window, default="no"):
+            return
         capacity = self.capacity()
         self.start("build", "Preparing card…", lambda report: self.builder.build(
             plan, destination, progress=report, capacity=capacity, replace=replace),
             context=destination)
 
-    def load_catalogue(self, source, pack_directory=None):
-        self.start("catalogue", "Opening catalogue…", lambda _report: CardBuilder(
-            catalogue_source=source, cache=self.cache, executable=self.executable,
-            pack_directory=pack_directory), context=(source, pack_directory))
+    def load_sources(self, reopen=False):
+        self.start("sources", "Checking Kiwix for current sources…",
+                   lambda _report: list_sources(), context=reopen)
+
+    def load_source(self, archive=None, source=None):
+        self.start("source", "Opening Wikipedia source…", lambda _report: ZimCardBuilder(
+            archive, self.cache, self.executable, source=source), context=(archive, source))
 
     def start(self, task, status, work, context=None):
         self.busy = task
@@ -477,13 +468,12 @@ class CardPicker:
     def set_busy(self, busy):
         for control in self.controls:
             control.state(["disabled"] if busy else ["!disabled"])
-        for _selected, _mode, check, detail, _availability in self.pack_controls.values():
+        for _selected, _mode, check, detail in self.topic_controls.values():
             check.state(["disabled"] if busy else ["!disabled"])
             detail.state(["disabled"] if busy else ["!disabled"])
         self.build_button.state(["disabled"])
         if not busy and self.builder is None:
             self.custom_button.state(["disabled"])
-            self.refresh_button.state(["disabled"])
             for control in self.preset_controls:
                 control.state(["disabled"])
 
@@ -510,67 +500,87 @@ class CardPicker:
                     self.set_busy(False)
                     if event == "error":
                         if self.builder is None:
-                            self.snapshot.set("Choose a catalogue")
+                            self.snapshot.set("Choose a Wikipedia source")
                         self.refresh()
                         self.show_status(payload, error=True)
                     else:
                         self.finish(*payload)
         except Empty:
             pass
-        self.window.after(70, self.poll)
+        self.poll_id = self.window.after(70, self.poll)
 
     def finish(self, task, context, result):
-        if task == "catalogue":
-            previous_id = self.builder.catalogue.source_id if self.builder is not None else None
-            if self.builder is not None and self.builder is not self.custom_builder:
-                self.builder.close()
+        if task == "sources":
+            self.sources = tuple(result)
+            if context:
+                self.refresh()
+                self.choose_source()
+            else:
+                default = next((source for prefix in ("wikipedia_en_top_mini_",
+                                                      "wikipedia_en_top_nopic_",
+                                                      "wikipedia_en_all_mini_",
+                                                      "wikipedia_en_all_nopic_")
+                                for source in self.sources if source.filename.startswith(prefix)), None)
+                if default is None:
+                    self.show_status("Choose a Wikipedia source.")
+                    self.choose_source()
+                else:
+                    self.load_source(source=default)
+        elif task == "source":
+            first = self.builder is None
             self.builder = result
-            self.source, self.pack_directory = context
-            self.snapshot.set(self.builder.catalogue.snapshot)
-            self.populate_packs()
+            archive, self.source = context
+            if self.source is None:
+                self.snapshot.set(Path(archive).name)
+            else:
+                source = self.source
+                self.snapshot.set(f"{source.label}  ·  {source.date}  ·  {display_size(source.size)}")
+            if self.custom is not None and len(self.article_modes()) == 1:
+                name, _mode, path = self.custom
+                self.custom = name, "intro", path
+            self.populate_topics()
             self.set_busy(False)
-            if previous_id != self.builder.catalogue.source_id:
+            if first:
                 self.apply_preset()
             else:
                 self.refresh()
-        elif task == "custom":
-            if self.custom_builder is not None and self.custom_builder is not self.builder:
-                self.custom_builder.close()
-            self.custom, missing = result
-            self.custom_builder = self.builder
-            self.custom_summary.set(context)
-            self.custom_button.configure(text="Change title list…")
-            self.remove_button.pack(side="right")
-            self.change_selection()
-            if missing:
-                messagebox.showwarning("Titles missing from the ZIM", "\n".join(missing[:20]) +
-                                       (f"\n… and {len(missing) - 20} more." if len(missing) > 20
-                                        else ""), parent=self.window)
         elif task == "build":
             self.refresh()
-            self.show_status(f"Card files saved to {Path(result or context).resolve()}")
+            folder = Path(result or context).resolve()
+            try:
+                added = sum((folder / name).stat().st_size for name in ("Wikipedia.pwk", "pWiki.exe"))
+            except OSError:
+                pass
+            else:
+                self.values["Card files"].set(display_size(added))
+            self.show_status(f"Card files saved to {folder}")
+            missing = [f"{topic}: {title}" for topic, titles in self.builder.missing.items()
+                       for title in titles]
+            if missing:
+                details = "\n".join(missing[:15])
+                if len(missing) > 15:
+                    details += f"\n… and {len(missing) - 15:,} more"
+                messagebox.showwarning("Titles missing from this source",
+                                       f"{len(missing):,} requested entries were missing.\n\n{details}",
+                                       parent=self.window)
 
     def close(self):
         if self.busy is not None:
             messagebox.showinfo("pWiki Card Builder", "Wait for the current task to finish before closing.",
                                 parent=self.window)
         else:
-            if self.custom_builder is not None and self.custom_builder is not self.builder:
-                self.custom_builder.close()
-            if self.builder is not None:
-                self.builder.close()
+            self.window.after_cancel(self.poll_id)
             self.window.destroy()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("catalogue", nargs="?", default=DEFAULT_CATALOGUE, help="catalogue path or URL")
+    parser.add_argument("--zim", type=Path, help="use an existing Wikipedia ZIM")
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
-    parser.add_argument("--pack-dir", type=Path)
     args = parser.parse_args()
     window = tk.Tk()
-    CardPicker(window, args.catalogue, args.cache, args.exe, args.pack_dir)
+    CardPicker(window, args.zim, args.cache, args.exe)
     window.mainloop()
 
 
