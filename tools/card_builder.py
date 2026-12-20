@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 import time
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urljoin
 from urllib.request import Request, urlopen
 
 from card_packs import CATALOGUE_LIMIT, MODES, assemble_card, file_sha256, load_catalogue, load_custom, plan_card
@@ -26,6 +26,7 @@ DEFAULT_EXE = DEBUG_ROOT / "ce/pWiki.exe" if IN_CHECKOUT else ROOT / "pWiki.exe"
 DEFAULT_CACHE = (
     Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     / "pWiki" / "packs"
+    if IN_CHECKOUT else ROOT / "cache" / "packs"
 )
 DEFAULT_OUTPUT = Path.cwd() / "pWiki-card"
 PRESETS = {"128mb": ("128 MB card", 126_000_000), "1gb": ("1 GB card", 998_000_000)}
@@ -91,13 +92,13 @@ class CardBuilder:
         self.executable = Path(executable).expanduser()
         self.pack_directory = Path(pack_directory).expanduser() if pack_directory else None
         self.catalogue_folder = None
-        self.catalogue_url = None
+        catalogue_url = None
         self.custom_directory = None
         source = os.fspath(catalogue_source)
         if source.lower().startswith(("https://", "http://")):
             with _open_url(source) as response:
                 data = response.read(CATALOGUE_LIMIT + 1)
-                self.catalogue_url = response.geturl()
+                catalogue_url = response.geturl()
             if len(data) > CATALOGUE_LIMIT:
                 raise ValueError("The catalogue is too large.")
             with tempfile.TemporaryDirectory(prefix="pwiki-catalogue-") as folder:
@@ -108,6 +109,7 @@ class CardBuilder:
             local = Path(source).expanduser().absolute()
             self.catalogue = load_catalogue(local)
             self.catalogue_folder = local.parent
+        self.pack_base_url = self.catalogue.pack_base_url or catalogue_url
 
     def close(self):
         if self.custom_directory is not None:
@@ -150,7 +152,7 @@ class CardBuilder:
             return "local"
         if _same_size(cached, topic.size):
             return "cached"
-        return "download" if self.catalogue_url else "missing"
+        return "download" if self.pack_base_url else "missing"
 
     def download_size(self, selections):
         return sum(self.catalogue.packs[pack_id].size for pack_id in selections
@@ -162,7 +164,7 @@ class CardBuilder:
         for path in (*local, cached):
             if _matches(path, topic):
                 return path
-        if not self.catalogue_url:
+        if not self.pack_base_url:
             if any(_exists(path) for path in (*local, cached)):
                 raise ValueError(f"{topic.filename} is incomplete or damaged. Download it again.")
             folder = self.pack_directory or self.catalogue_folder
@@ -171,7 +173,7 @@ class CardBuilder:
         self.cache.mkdir(parents=True, exist_ok=True)
         if available_space(self.cache) < topic.size:
             raise ValueError(f"There isn't enough cache space to download {topic.name}.")
-        url = urljoin(self.catalogue_url, quote(topic.filename, safe=""))
+        url = urljoin(self.pack_base_url, quote(topic.filename, safe=""))
         label = f"Downloading {topic.name}"
         _report(progress, label, 0, topic.size)
         with tempfile.TemporaryDirectory(prefix=".pwiki-download-", dir=self.cache) as folder:

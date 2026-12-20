@@ -1,18 +1,18 @@
 # pWiki card builder
 
-Use the ready-to-copy 128 MB or 1 GB ZIP if you want a complete card. Extract `pWiki.exe` and `Wikipedia.pwk` to your CompactFlash card. On the HP 360LX, start pWiki, choose **Open** and select `Wikipedia.pwk`.
+Use a starter ZIP for the small chemical elements sample, or a ready-to-copy 128 MB or 1 GB ZIP for a Wikipedia collection. Copy `sample.pwk` or `Wikipedia.pwk` to the top level of your card.
 
-On Palm OS, install `pWiki.prc` in internal memory and copy `Wikipedia.pwk` to the top level of the SD card or Memory Stick.
+- **Windows CE**. Copy `pWiki.exe` to the CompactFlash card. Start it from **Storage Card** and choose the collection with **Open**.
+- **Palm OS**. Install `pWiki.prc` in internal memory. Put in the SD card or Memory Stick and open pWiki from **Applications**. **Palm reader + sample** includes the PRC and sample. **Palm reader only** is the same PRC by itself.
 
 ## Choose your own packs
 
 1. Extract the desktop builder ZIP on your computer. It needs Python 3.9 or newer. For the windowed picker, install Python with Tk.
-2. Download the individual `.pwpack` files you want. Put them beside `catalogue.json` in the builder folder, or keep them in a separate folder with the downloaded catalogue.
-3. On Windows, open `Open card builder.cmd`. On Linux or macOS, run `python3 tools/card_picker.py` from the extracted folder.
-4. If you keep the packs in a separate folder, open that folder’s catalogue. Choose the packs and pick **Introductions** or **Sections**. The size includes the reader and counts an article once if it is in several packs.
-5. Choose your card or a folder and build. If you choose a folder, copy `Wikipedia.pwk` to the card. On the HP 360LX, copy `pWiki.exe` as well.
+2. On Windows, open `Open card builder.cmd`. On Linux or macOS, run `python3 tools/card_picker.py` from the extracted folder.
+3. Choose the packs and pick **Introductions** or **Article sections**. The size includes the reader and counts an article once if it is in several packs.
+4. Choose an output folder and click **Build card**. Copy `Wikipedia.pwk` to the top level of the card. For Windows CE, copy `pWiki.exe` as well. Install the Palm PRC separately.
 
-If the catalogue is hosted online with its packs, you can open that catalogue URL. The builder downloads the selected packs and caches them for later. Keep the builder folder on your computer.
+If the catalogue includes a download address, the builder gets the packs you select. It keeps them in `cache/packs` in the extracted builder folder and reuses them on later builds. You can also put downloaded `.pwpack` files beside `catalogue.json` for an offline build. For a different catalogue, use **Choose catalogue…** to open its file or URL.
 
 For the terminal picker, run `python3 tools/card_builder.py`. Run the same command with `--help` for scripting options.
 

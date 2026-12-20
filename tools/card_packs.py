@@ -13,6 +13,7 @@ import shutil
 from struct import Struct
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Optional
+from urllib.parse import urlsplit
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from pack import ENTRY, HEADER, KINDS, MAX_TEXT, NO_LINK, RECORD, clean, encode, sort_key
@@ -64,6 +65,7 @@ class Catalogue:
     snapshot: str
     articles: tuple
     packs: dict
+    pack_base_url: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -249,6 +251,18 @@ def read_topics(stream, index):
     return tuple(topics)
 
 
+def pack_directory_url(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or any(char.isspace() for char in value) or CONTROL.search(value):
+        raise ValueError("Use an HTTP or HTTPS address for the pack folder.")
+    url = urlsplit(value)
+    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+            or url.query or url.fragment):
+        raise ValueError("Use an HTTP or HTTPS address for the pack folder.")
+    return value if value.endswith("/") else value + "/"
+
+
 def _catalogue(data):
     if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
         raise ValueError("Unsupported pWiki catalogue.")
@@ -292,7 +306,8 @@ def _catalogue(data):
             raise ValueError(f"Invalid catalogue filename for {name}.")
         packs[pack_id] = TopicPack(name, filename, size, digest, tuple(members))
         names.add(sort_key(name))
-    return Catalogue(source_id, snapshot, tuple(articles), packs)
+    return Catalogue(source_id, snapshot, tuple(articles), packs,
+                     pack_directory_url(data.get("pack_base_url")))
 
 
 def load_catalogue(path):
@@ -385,11 +400,12 @@ def write_zip(zip_file, name, data):
     zip_file.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=3)
 
 
-def export_packs(source, output, snapshot):
+def export_packs(source, output, snapshot, *, pack_base_url=None):
     """Turn a pWiki archive with a pack directory into a catalogue and topic downloads."""
     source, output = Path(source), Path(output)
     if not isinstance(snapshot, str) or not snapshot or len(snapshot) > 200:
         raise ValueError("Give the source snapshot a name up to 200 characters long.")
+    pack_base_url = pack_directory_url(pack_base_url)
     if output.exists():
         raise ValueError(f"Choose a new output folder for the catalogue and packs: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -432,6 +448,8 @@ def export_packs(source, output, snapshot):
             details["sha256"] = file_sha256(path)
         data = {"version": 1, "source_id": source_id, "snapshot": snapshot,
                 "articles": metadata, "packs": pack_info}
+        if pack_base_url:
+            data["pack_base_url"] = pack_base_url
         _catalogue(data)
         (staged / CATALOGUE_NAME).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"))
                                              + "\n", encoding="utf-8")
@@ -568,9 +586,11 @@ def main():
     export.add_argument("source", type=Path)
     export.add_argument("output", type=Path)
     export.add_argument("--snapshot", required=True)
+    export.add_argument("--pack-base-url", help="HTTP or HTTPS folder serving these exact packs")
     args = parser.parse_args()
     try:
-        catalogue = export_packs(args.source, args.output, args.snapshot)
+        catalogue = export_packs(args.source, args.output, args.snapshot,
+                                 pack_base_url=args.pack_base_url)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Could not export packs: {error}\n")
     print(f"Ready to distribute: {catalogue}")

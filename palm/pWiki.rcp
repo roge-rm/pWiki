@@ -2,6 +2,9 @@
 
 VERSION ID 1 "0.6.0"
 
+// Let the Dana start pWiki in its full-screen mode.
+HEX "wTap" ID 1000 0x00 0x00 0x00 0x01
+
 FORM ID MainForm AT (0 0 160 160) NOFRAME USABLE
 BEGIN
   TITLE "pWiki"

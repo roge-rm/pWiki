@@ -56,6 +56,12 @@ def write_index(output):
         size = f"{topic.size / 1024 ** 2:,.1f} MiB"
         items.append(f'<li><a href="packs/{escape(topic.filename)}">{escape(topic.name)}</a>'
                      f' <span>{size}</span></li>')
+    if catalogue.pack_base_url:
+        instructions = ("<p>The builder downloads the packs you select. You can also save them "
+                        "beside the included catalogue for offline use.</p>")
+    else:
+        instructions = ('<p>Save the packs you want beside the included catalogue, or download the '
+                        '<a href="packs/catalogue.json">catalogue</a> to use in a separate folder.</p>')
     page = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -73,14 +79,13 @@ h1,h2{line-height:1.2}a{color:#185952}ul{padding-left:1.2rem}li{margin:.25rem 0}
 </ul>
 <h2>Build your own card</h2>
 <p><a href="pWiki-card-builder.zip">Desktop card builder</a> · <a href="README.md">Instructions</a></p>
-<p>Save the packs you want beside the included catalogue, or download the
-<a href="packs/catalogue.json">catalogue</a> to use in a separate folder.</p>
+""" + instructions + """
 <ul>
 """ + "\n".join(items) + "\n</ul>\n</html>\n"
     (output / "index.html").write_text(page, encoding="utf-8")
 
 
-def package(standard, expanded, snapshot, output):
+def package(standard, expanded, snapshot, output, *, pack_base_url=None):
     if output.exists():
         raise ValueError(f"output already exists: {output}")
     for folder in (standard, expanded):
@@ -97,7 +102,7 @@ def package(standard, expanded, snapshot, output):
         staged.mkdir()
         packs = staged / "packs"
         print("Exporting topic packs", flush=True)
-        export_packs(expanded / "Wikipedia.pwk", packs, snapshot)
+        export_packs(expanded / "Wikipedia.pwk", packs, snapshot, pack_base_url=pack_base_url)
         print("Compressing the 128 MB and 1 GB card downloads", flush=True)
         write_card_zip(standard, staged / "pWiki-128MB.zip")
         write_card_zip(expanded, staged / "pWiki-1GB.zip")
@@ -114,9 +119,11 @@ def main():
     parser.add_argument("--expanded", type=Path, default=DEBUG / "card-1gb")
     parser.add_argument("--snapshot", default="wikipedia_en_all_nopic_2026-06.zim")
     parser.add_argument("--output", type=Path, default=DEBUG / "downloads")
+    parser.add_argument("--pack-base-url", help="HTTP or HTTPS folder serving these exact packs")
     args = parser.parse_args()
     try:
-        package(args.standard, args.expanded, args.snapshot, args.output)
+        package(args.standard, args.expanded, args.snapshot, args.output,
+                pack_base_url=args.pack_base_url)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Could not prepare the download kit: {error}\n")
     print(f"Downloads are ready in {args.output}")

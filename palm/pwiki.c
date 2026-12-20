@@ -6,7 +6,8 @@
 
 #define MARGIN 4
 #define BODY_TOP 32
-#define FOOTER 30
+#define BUTTON_OFFSET 20
+#define FOOTER (BUTTON_OFFSET + 15)
 #define LINE_CAPACITY 256
 #define PAGE_LINES 24
 #define HISTORY 16
@@ -515,7 +516,8 @@ static void draw_content(void)
 
     WinPushDrawState();
     FntSetFont(stdFont);
-    RctSetRectangle(&box, 0, BODY_TOP - 2, width, height - BODY_TOP - 13);
+    // Leave two pixels above the controls for the native button frames.
+    RctSetRectangle(&box, 0, BODY_TOP - 2, width, height - BODY_TOP - BUTTON_OFFSET);
     WinEraseRectangle(&box, 0);
     if (reading) {
         FntSetFont(boldFont);
@@ -563,7 +565,7 @@ static void draw_content(void)
     }
     FntSetFont(stdFont);
     if (status)
-        WinDrawTruncChars(status, StrLen(status), MARGIN, height - 29, width - 2 * MARGIN);
+        WinDrawTruncChars(status, StrLen(status), MARGIN, height - FOOTER + 1, width - 2 * MARGIN);
     WinPopDrawState();
 }
 
@@ -608,7 +610,7 @@ static void resize(void)
             x = width - 78;
         else if (buttons[i] == NextButton)
             x = width - 39;
-        FrmSetObjectPosition(form, object, x, height - 15);
+        FrmSetObjectPosition(form, object, x, height - BUTTON_OFFSET);
     }
     prior = FntSetFont(stdFont);
     index_height = FntLineHeight() + 1;
