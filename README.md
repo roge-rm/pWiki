@@ -50,11 +50,11 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 
 ![Title list on the HP 360LX](doc/screenshots/title-index.png)
 
-<img src="doc/screenshots/palm-tx-launcher.png" alt="pWiki icon in the Palm TX Applications launcher" width="200"> <img src="doc/screenshots/palm-tx-search.png" alt="Title list on the Palm TX with the keyboard open" width="200"> <img src="doc/screenshots/palm-tx-article.png" alt="Actinium on the Palm TX with the input area closed" width="200">
+<img src="doc/screenshots/palm-tx-launcher.png" alt="pWiki icon in the Palm TX Applications launcher" width="200"> <img src="doc/screenshots/palm-tx-title-list.png" alt="Title list on the Palm TX with the keyboard open" width="200"> <img src="doc/screenshots/palm-tx-reading.png" alt="Actinium on the Palm TX with the input area closed" width="200">
 
-<img src="doc/screenshots/palm-m125-launcher.png" alt="Monochrome pWiki launcher icon on the Palm m125" width="160"> <img src="doc/screenshots/palm-sl10-article.png" alt="Radium on the Sony CLIÉ SL10" width="160"> <img src="doc/screenshots/palm-tg50-article.png" alt="Chemical elements on the Sony CLIÉ TG50" width="160">
+<img src="doc/screenshots/palm-m125-launcher.png" alt="Monochrome pWiki launcher icon on the Palm m125" width="160"> <img src="doc/screenshots/palm-sl10-radium.png" alt="Radium on the Sony CLIÉ SL10" width="160"> <img src="doc/screenshots/palm-tg50-chemical-elements.png" alt="Chemical elements on the Sony CLIÉ TG50" width="160">
 
-<img src="doc/screenshots/palm-dana-article.png" alt="Chemical elements on the AlphaSmart Dana" width="560">
+<img src="doc/screenshots/palm-dana-wide.png" alt="Chemical elements on the AlphaSmart Dana" width="560">
 
 ## Make your own collection
 
@@ -67,7 +67,7 @@ Extract `pWiki-card-builder.zip` on your computer. The builder needs Python 3.9 
 
 For offline use or a catalogue without a download address, put the `.pwpack` files beside `catalogue.json`. Use **Choose catalogue…** to open a different catalogue file or URL.
 
-![The card builder showing selected packs, card size and download size](doc/screenshots/card-builder.png)
+![The card builder showing selected packs, card size and download size](doc/screenshots/card-builder-downloads.png)
 
 Use **Add title list…** to add articles from a local English Wikipedia ZIM. Give it a UTF-8 file with one title or Wikipedia URL per line. This needs Python's `libzim` package. Run `python3 tools/card_builder.py` for the terminal picker. See the [kit instructions](KIT.md).
 
