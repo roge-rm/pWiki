@@ -1,6 +1,4 @@
-CE_PREFIX ?= /mnt/scratch/pMail/wine-evc3
-CE_ROM_EXPORTS ?= ../pMail/ce/coredll.def
-CE_PE_CHECK ?= ../pWhelk/tools/check-ce-pe.py
+CE_PREFIX ?= $(CURDIR)/build/wine-evc3
 CE_WINE = WINEPREFIX="$(abspath $(CE_PREFIX))" WINEDEBUG=-all wine
 CE_BIN = C:\evc3\cd1\WCE\WCE200\BIN
 CE_INCLUDE = C:\evc3\cd2\HPC30SDK\INCLUDE
@@ -14,7 +12,7 @@ win = $(subst /,\,$(if $(filter /%,$(1)),Z:$(1),$(1)))
 all: $(OUT)/pWiki.exe
 
 check-ce: $(OUT)/pWiki.exe
-	python3 "$(CE_PE_CHECK)" $< "$(CE_ROM_EXPORTS)"
+	python3 tools/check_ce.py "$<"
 
 sample: $(OUT)/sample.pwk
 
@@ -44,3 +42,33 @@ $(OUT)/pWiki.exe: $(OUT)/pwiki.obj $(OUT)/archive.obj $(OUT)/pWiki-icon.obj $(OU
 
 $(OUT)/sample.pwk: tools/sample.py tools/pack.py | $(OUT)
 	python3 -B $< $@
+
+PALMSDK ?= $(CURDIR)/build/palm-os-sdk
+PALMOS ?= $(PALMSDK)/sdk-4/include
+PALM_CC ?= m68k-palmos-gcc
+PILRC ?= pilrc
+BUILD_PRC ?= build-prc
+PALM_OUT = $(BUILD_ROOT)/palm
+PALM_RES = $(PALM_OUT)/resources
+PALM_INCLUDES = -Icore -I$(PALMOS) -I$(PALMOS)/Core -I$(PALMOS)/Core/System \
+	-I$(PALMOS)/Core/UI -I$(PALMOS)/Core/Hardware -I$(PALMOS)/Libraries \
+	-I$(PALMOS)/Libraries/PalmOSGlue -I$(PALMOS)/Dynamic -I$(PALMOS)/Extensions \
+	-I$(PALMOS)/Extensions/ExpansionMgr
+
+.PHONY: palm
+palm: $(PALM_OUT)/pWiki.prc
+
+$(PALM_OUT) $(PALM_RES):
+	mkdir -p $@
+
+$(PALM_OUT)/pWiki: palm/pwiki.c palm/resources.h core/archive.c core/archive.h Makefile | $(PALM_OUT)
+	$(PALM_CC) -O2 -Wall -Wno-unknown-pragmas $(PALM_INCLUDES) \
+		palm/pwiki.c core/archive.c -o $@
+
+$(PALM_RES)/stamp: palm/pWiki.rcp palm/resources.h palm/icons.py ce/icons/pWiki-32.png | $(PALM_RES)
+	python3 -B palm/icons.py "$(@D)"
+	$(PILRC) -q -I palm -I "$(@D)" palm/pWiki.rcp "$(@D)"
+	touch $@
+
+$(PALM_OUT)/pWiki.prc: $(PALM_OUT)/pWiki $(PALM_RES)/stamp palm/pWiki.def
+	$(BUILD_PRC) -o $@ palm/pWiki.def $(PALM_OUT)/pWiki $(PALM_RES)/*.bin

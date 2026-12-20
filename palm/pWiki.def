@@ -1,0 +1,1 @@
+application { "pWiki" pWik stack = 8192 }

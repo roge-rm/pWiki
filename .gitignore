@@ -48,6 +48,7 @@ __pycache__/
 *.lib
 *.exp
 *.res
+*.prc
 *.pwk
 *.pwpack
 *.zim
