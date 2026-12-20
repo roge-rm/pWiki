@@ -1,0 +1,60 @@
+# Local plans, handoffs and notes
+[Pp][Ll][Aa][Nn].md
+[Pp][Ll][Aa][Nn]-*.md
+*[-_][Pp][Ll][Aa][Nn].md
+[Pp][Ll][Aa][Nn][Ss]/
+[Hh][Aa][Nn][Dd][Oo][Ff][Ff].md
+[Hh][Aa][Nn][Dd][Oo][Ff][Ff]-*.md
+*[-_][Hh][Aa][Nn][Dd][Oo][Ff][Ff].md
+[Hh][Aa][Nn][Dd][Oo][Ff][Ff][Ss]/
+[Nn][Oo][Tt][Ee][Ss].md
+[Nn][Oo][Tt][Ee][Ss]/
+
+# Local agent and editor settings
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.aider*
+.agents/
+.claude/
+.codex/
+.cursor/
+.cursorrules
+.paseo/
+.github/copilot-instructions.md
+.vscode/
+.idea/
+
+# Local credentials and Python environments
+.aws/
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Builds, card images and downloads
+/build/
+/out/
+/dist/
+/downloads/
+*.exe
+*.obj
+*.lib
+*.exp
+*.res
+*.pwk
+*.pwpack
+*.zim
+*.img
+*.log
+*.zip
+
+# Desktop metadata
+.DS_Store
+Thumbs.db
