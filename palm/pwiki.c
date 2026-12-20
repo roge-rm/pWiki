@@ -29,6 +29,23 @@
 #define vchrRockerRight 0x0135
 #define vchrRockerCenter 0x0136
 
+/* The Dana puts its keyboard scan code and modifiers in keyCode. */
+#define danaKeyboardFeature 10
+#define danaVirtualKey 0x2000
+#define danaFnModifier 0x2000
+#define danaCtrlModifier 0x0200
+#define danaShiftModifiers 0x1800
+#define danaKeyUp 0x4b
+#define danaKeyDown 0x0d
+#define danaKeyLeft 0x49
+#define danaKeyRight 0x4a
+#define danaKeyEnter 0x40
+#define danaKeyEscape 0x48
+#define danaKeyTab 0x06
+#define danaKeyF 0x19
+#define danaKeyO 0x1d
+#define danaKeyP 0x1e
+
 Err PINSetInputAreaState(UInt16 state) PINS_TRAP(0);
 Err PINSetInputTriggerState(UInt16 state) PINS_TRAP(2);
 Err WinSetConstraintsSize(WinHandle window, Coord min_height, Coord preferred_height,
@@ -79,7 +96,8 @@ static UInt16 history_count, history_first, page_count, page_first;
 static UInt32 first_match, first_result;
 static PwChar query[PW_TITLE_MAX + 1];
 static Char results[PAGE_LINES][PW_TITLE_MAX + 1];
-static Boolean reading, dia, vfs;
+static Boolean reading, dia, vfs, dana_keyboard;
+static Int16 selected_link = -1;
 static const Char *status;
 static Location location, history[HISTORY];
 static Position next_page, page_history[PAGE_HISTORY];
@@ -388,6 +406,7 @@ static Boolean layout_page(Position start, Position *end, Boolean display)
 static void load_page(void)
 {
     status = NULL;
+    selected_link = -1;
     if (!layout_page(location.position, &next_page, true)) {
         next_page.offset = article.end;
         status = "Could not read this article.";
@@ -506,6 +525,16 @@ static void enable(UInt16 id, Boolean enabled)
         CtlSetEnabled(control, enabled);
 }
 
+static void draw_selection(Coord y, Coord row_height)
+{
+    RectangleType box;
+    WinSetTextColor(UIColorGetTableEntryIndex(UIObjectSelectedForeground));
+    WinSetForeColor(UIColorGetTableEntryIndex(UIObjectSelectedFill));
+    WinSetBackColor(UIColorGetTableEntryIndex(UIObjectSelectedFill));
+    RctSetRectangle(&box, MARGIN, y, width - 2 * MARGIN, row_height);
+    WinPaintRectangle(&box, 0);
+}
+
 static void draw_content(void)
 {
     RectangleType box;
@@ -527,6 +556,10 @@ static void draw_content(void)
         for (i = 0; i < line_count; ++i) {
             const Line *line = &lines[i];
             FntSetFont(line->kind == PW_HEADING ? boldFont : stdFont);
+            if (i == selected_link) {
+                WinPushDrawState();
+                draw_selection(line->y, line->height);
+            }
             if (line->kind == PW_LINK) {
                 if (line->first)
                     WinDrawChars(">", 1, MARGIN, line->y);
@@ -536,6 +569,8 @@ static void draw_content(void)
             }
             WinDrawChars(line->text, line->length, MARGIN + inset(line->kind), line->y);
             WinSetUnderlineMode(noUnderline);
+            if (i == selected_link)
+                WinPopDrawState();
         }
         enable(PrevButton, before(article_start(), location.position));
         enable(NextButton, next_page.offset < article.end);
@@ -544,11 +579,7 @@ static void draw_content(void)
             y = BODY_TOP + i * index_height;
             if (i == selection) {
                 WinPushDrawState();
-                WinSetTextColor(UIColorGetTableEntryIndex(UIObjectSelectedForeground));
-                WinSetForeColor(UIColorGetTableEntryIndex(UIObjectSelectedFill));
-                WinSetBackColor(UIColorGetTableEntryIndex(UIObjectSelectedFill));
-                RctSetRectangle(&box, MARGIN, y, width - 2 * MARGIN, index_height);
-                WinPaintRectangle(&box, 0);
+                draw_selection(y, index_height);
             }
             WinDrawTruncChars(results[i], StrLen(results[i]), MARGIN + 2, y, width - 2 * MARGIN - 4);
             if (i == selection)
@@ -717,11 +748,87 @@ static Boolean tap(Coord y)
     return false;
 }
 
+static void select_link(Boolean forward)
+{
+    Int16 row = selected_link < 0 && !forward ? 0 : selected_link;
+    UInt16 steps;
+
+    for (steps = 0; steps < line_count; ++steps) {
+        row = (row + (forward ? 1 : -1) + line_count) % line_count;
+        if (lines[row].kind == PW_LINK &&
+            (row == 0 || lines[row].first || lines[row - 1].kind != PW_LINK)) {
+            selected_link = row;
+            draw_content();
+            return;
+        }
+    }
+}
+
+static WChar dana_key(WChar chr, UInt16 code)
+{
+    switch (chr) {
+    case chrUpArrow: return vchrRockerUp;
+    case chrDownArrow: return vchrRockerDown;
+    case chrLineFeed: return chrCarriageReturn;
+    case chrLeftArrow: return reading ? vchrRockerLeft : chr;
+    case chrRightArrow: return reading ? vchrRockerRight : chr;
+    case danaVirtualKey: break;
+    default: return chr;
+    }
+
+    switch (code & 0xff) {
+    case danaKeyUp:
+        return (code & danaFnModifier) ? vchrPageUp : vchrRockerUp;
+    case danaKeyDown:
+        return (code & danaFnModifier) ? vchrPageDown : vchrRockerDown;
+    case danaKeyLeft:
+        return reading ? vchrRockerLeft : danaVirtualKey;
+    case danaKeyRight:
+        return reading ? vchrRockerRight : danaVirtualKey;
+    case danaKeyEnter:
+        return chrCarriageReturn;
+    case danaKeyEscape:
+        return chrEscape;
+    case danaKeyTab:
+        return (code & danaShiftModifiers) ? vchrPrevField : chrHorizontalTabulation;
+    default:
+        return danaVirtualKey;
+    }
+}
+
+static Boolean dana_shortcut(const EventType *event)
+{
+    WChar chr = event->data.keyDown.chr;
+    UInt16 code = event->data.keyDown.keyCode;
+
+    if (chr == danaVirtualKey && (code & danaCtrlModifier)) {
+        switch (code & 0xff) {
+        case danaKeyF: chr = 'f'; break;
+        case danaKeyO: chr = 'o'; break;
+        case danaKeyP: chr = 'p'; break;
+        }
+    } else if (!(event->data.keyDown.modifiers & (controlKeyMask | commandKeyMask))) {
+        return false;
+    }
+    switch (chr) {
+    case 'o': case 'O': case 0x0f:
+        return action(OpenButton);
+    case 'p': case 'P': case 0x10:
+        return card.file && archive.search_count < archive.count && action(PacksButton);
+    case 'f': case 'F': case 0x06:
+        return reading && action(FindButton);
+    default:
+        return false;
+    }
+}
+
 static Boolean key(EventPtr event)
 {
     WChar chr = event->data.keyDown.chr;
     UInt16 code, i;
 
+    if (dana_keyboard)
+        chr = dana_key(chr, event->data.keyDown.keyCode);
     // The navigator reports directions on press and Select on release.
     if (chr == 0x0503) {
         code = event->data.keyDown.keyCode & 0x1f1f;
@@ -756,10 +863,22 @@ static Boolean key(EventPtr event)
     case chrEscape:
     case vchrRockerLeft:
         return reading && action(BackButton);
+    case chrHorizontalTabulation:
+    case vchrNextField:
+    case vchrPrevField:
+        if (!reading)
+            return false;
+        select_link(chr != vchrPrevField && !(event->data.keyDown.modifiers & shiftKeyMask));
+        return true;
     case chrCarriageReturn:
     case vchrRockerCenter:
     case vchrRockerRight:
         if (reading) {
+            if (selected_link >= 0) {
+                follow(&lines[selected_link]);
+                draw_form();
+                return true;
+            }
             for (i = 0; i < line_count; ++i) {
                 if (lines[i].kind == PW_LINK) {
                     follow(&lines[i]);
@@ -822,6 +941,7 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
     }
     dia = version >= sysMakeROMVersion(5, 0, 0, sysROMStageDevelopment, 0) &&
           FtrGet(pinCreator, pinFtrAPIVersion, &version) == errNone && version >= pinAPIVersion1_1;
+    dana_keyboard = FtrGet('WTAP', danaKeyboardFeature, &version) == errNone;
     vfs = FtrGet(sysFileCVFSMgr, vfsFtrIDVersion, &version) == errNone;
     FrmGotoForm(MainForm);
     do {
@@ -848,6 +968,8 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
                 draw_form();
                 continue;
             }
+            if (form && dana_keyboard && event.eType == keyDownEvent && dana_shortcut(&event))
+                continue;
             FrmDispatchEvent(&event);
             if (form && event.eType != appStopEvent && update_query())
                 draw_content();

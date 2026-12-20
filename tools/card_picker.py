@@ -29,7 +29,9 @@ ACCENT = "#1b6158"
 TOP = "#163a3b"
 ERROR = "#9b3023"
 DETAIL = {"Introductions": "intro", "Article sections": "sections"}
-CAPACITY = {"128 MB": "128mb", "1 GB": "1gb", "Use destination": None}
+SIZES = {label: key for key, (label, _) in PRESETS.items()}
+PRESET_CHOICES = {**SIZES, "Custom": None}
+CAPACITY = {**SIZES, "Use destination": None}
 
 
 def display_size(size):
@@ -49,7 +51,7 @@ class CardPicker:
         self.busy = None
         self.events = Queue()
         self.topic_controls = {}
-        self.preset = tk.StringVar(value="128mb")
+        self.preset = tk.StringVar(value="128 MB")
         self.card_capacity = tk.StringVar(value="128 MB")
         self.destination = tk.StringVar(value=str(DEFAULT_OUTPUT))
         self.snapshot = tk.StringVar(value="Choose a Wikipedia source")
@@ -126,12 +128,10 @@ class CardPicker:
         presets = ttk.Frame(content)
         presets.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         ttk.Label(presets, text="Preset").pack(side="left", padx=(0, 14))
-        self.preset_controls = []
-        for key, label in (("128mb", "128 MB"), ("1gb", "1 GB"), ("custom", "Custom")):
-            button = ttk.Radiobutton(presets, text=label, value=key, variable=self.preset,
-                                     command=self.apply_preset)
-            button.pack(side="left", padx=(0, 10))
-            self.preset_controls.append(button)
+        self.preset_control = ttk.Combobox(presets, textvariable=self.preset, width=14,
+                                           values=tuple(PRESET_CHOICES), state="readonly")
+        self.preset_control.pack(side="left")
+        self.preset_control.bind("<<ComboboxSelected>>", self.apply_preset)
         self.capacity_control = ttk.Combobox(presets, textvariable=self.card_capacity,
                                              width=14, values=tuple(CAPACITY), state="readonly")
         self.capacity_control.pack(side="right")
@@ -199,8 +199,8 @@ class CardPicker:
         self.status_label.bind("<Configure>", lambda event: self.status_label.configure(
             wraplength=max(1, event.width - 8)))
         self.controls = [self.source_button, self.custom_button, self.remove_button,
-                         self.capacity_control,
-                         self.output_entry, self.output_button, *self.preset_controls]
+                         self.preset_control, self.capacity_control,
+                         self.output_entry, self.output_button]
 
     def populate_topics(self):
         saved = {key: (included.get(), mode.get())
@@ -241,18 +241,17 @@ class CardPicker:
         self.canvas.yview_scroll(direction, "units")
         return "break"
 
-    def apply_preset(self):
-        key = self.preset.get()
-        if self.builder is not None and key != "custom":
+    def apply_preset(self, _event=None):
+        key = PRESET_CHOICES[self.preset.get()]
+        if self.builder is not None and key is not None:
             try:
                 selection = self.builder.preset(key)
             except ValueError as error:
-                self.preset.set("custom")
+                self.preset.set("Custom")
                 self.refresh()
                 self.show_status(str(error), error=True)
                 return
-            self.card_capacity.set(next(label for label, preset in CAPACITY.items()
-                                        if preset == key))
+            self.card_capacity.set(self.preset.get())
             modes = self.article_modes()
             for topic_id, (selected, mode, *_controls) in self.topic_controls.items():
                 selected.set(topic_id in selection)
@@ -261,7 +260,7 @@ class CardPicker:
         self.refresh()
 
     def change_selection(self, _event=None):
-        self.preset.set("custom")
+        self.preset.set("Custom")
         self.refresh()
 
     def choose_source(self):
@@ -474,8 +473,7 @@ class CardPicker:
         self.build_button.state(["disabled"])
         if not busy and self.builder is None:
             self.custom_button.state(["disabled"])
-            for control in self.preset_controls:
-                control.state(["disabled"])
+            self.preset_control.state(["disabled"])
 
     def show_progress(self, message, completed, total):
         self.show_status(message)

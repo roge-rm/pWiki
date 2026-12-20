@@ -27,11 +27,13 @@ python3 -m venv .venv
 ## Build a collection
 
 1. Open **Choose source…** and pick an English Wikipedia snapshot by date and download size. Use **Use local ZIM…** if you have one already.
-2. Choose a preset or tick the topics you want. Pick **Introductions** or **Article sections**. To add your own list, use **Add title list…** with a UTF-8 file containing one title or English Wikipedia URL per line.
+2. Choose 16, 32, 64, 128, 256 or 512 MB, or 1 GB, from **Preset**. This picks a starting collection and sets **Card capacity**. Change the topics or article detail to suit your card. To add your own list, use **Add title list…** with a UTF-8 file containing one title or English Wikipedia URL per line.
 3. Choose an output folder and click **Build card**. The builder checks the card size after extracting your selections and reports any titles it couldn't find in the ZIM.
 4. Copy `Wikipedia.pwk` to the card. For Windows CE, copy the bundled `pWiki.exe` as well. Install the Palm PRC separately.
 
 Kiwix `mini` snapshots have introductions. Use `nopic` for sections. The English Best of Wikipedia with introductions is about 300 MB, and the complete English snapshot can take tens of GB. The builder keeps downloaded sources in `cache/zim` in the extracted folder and reuses them for later builds. Use **Refresh Kiwix sources** to check for a newer snapshot. [Kiwix catalogue](https://get.kiwix.org/en/solutions/catalog/)
+
+The preset size is for the card files. **Choose source…** shows the separate ZIM download size. For a different card size, choose **Use destination** in **Card capacity** and select the mounted card.
 
 ## Terminal picker
 
@@ -39,7 +41,7 @@ Run `tools/zim_card.py` with the same Python environment. Use `--list-sources` f
 
 ```sh
 .venv/bin/python tools/zim_card.py --list-sources
-.venv/bin/python tools/zim_card.py --pack mathematics intro --output pWiki-card
+.venv/bin/python tools/zim_card.py --preset 32mb --output pWiki-card
 ```
 
 Use `--help` for the other options. On Windows, use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.

@@ -38,6 +38,17 @@ On Windows CE, use **Up** and **Down** to select a title or turn pages. Press **
 
 On the Palm TX, close the input area to see more of the page. On the AlphaSmart Dana, pWiki uses the full 560 × 160 screen.
 
+### Dana keyboard
+
+| Keys | What they do |
+| --- | --- |
+| Up / Down | Move through title results or turn pages in an article |
+| Fn+Up / Fn+Down | Move a page at a time |
+| Tab / Shift+Tab | Select the next or previous link in an article |
+| Enter | Open the selected title or link |
+| Esc | Go back from an article |
+| Ctrl+O / Ctrl+P / Ctrl+F | Open the collection on the card / show Packs / return to Find |
+
 ![Title list on the HP 360LX](doc/screenshots/title-index.png)
 
 <img src="doc/screenshots/palm-tx-launcher.png" alt="pWiki icon in the Palm TX Applications launcher" width="200"> <img src="doc/screenshots/palm-tx-title-list.png" alt="Title list on the Palm TX with the keyboard open" width="200"> <img src="doc/screenshots/palm-tx-reading.png" alt="Actinium on the Palm TX with the input area closed" width="200">
@@ -51,7 +62,7 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 Extract `pWiki-card-builder.zip` on your computer. The builder needs Python with Tk and `libzim`. See the [kit instructions](KIT.md) for setup and terminal commands.
 
 1. Open **Choose source…** to pick an English Wikipedia snapshot from Kiwix. The picker shows each snapshot's date and download size. Use **Use local ZIM…** if you have a copy already.
-2. Pick a preset or tick the topics you want. Choose **Introductions** or **Article sections** for each topic. Use **Add title list…** to include your own list of titles or English Wikipedia URLs.
+2. Use the **Preset** dropdown to choose a starting collection for a 16 MB to 1 GB card. You can change the topics and choose **Introductions** or **Article sections** for each one. Use **Add title list…** to include your own list of titles or English Wikipedia URLs.
 3. Choose an output folder and click **Build card**. The builder downloads the selected ZIM if needed and keeps it in `cache/zim` inside the extracted builder folder. It checks the card size after extracting the articles and reports titles it couldn't find.
 4. Copy `Wikipedia.pwk` to the top level of the card. Copy `pWiki.exe` as well for Windows CE. Install the Palm PRC separately.
 
@@ -59,7 +70,7 @@ The ZIM stays on your computer. The English Best of Wikipedia with introductions
 
 A Kiwix `mini` source has introductions. Choose `nopic` for article sections. Use **Refresh Kiwix sources** to check for newer snapshots. [Kiwix catalogue](https://get.kiwix.org/en/solutions/catalog/)
 
-![The card builder showing the Kiwix source, selected titles and download size](doc/screenshots/card-builder-kiwix.png)
+![The card builder showing the card-size preset dropdown and Kiwix download size](doc/screenshots/card-builder-presets.png)
 
 ## Build from source
 

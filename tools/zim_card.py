@@ -12,7 +12,7 @@ import tempfile
 from build_card import MODES, collect, load_titles
 from card_builder import (
     ARCHIVE_NAME, DEFAULT_EXE, DEFAULT_OUTPUT, EXE_NAME, IN_CHECKOUT,
-    PRESETS, ROOT, CardBuilder, available_space, format_size,
+    ROOT, CardBuilder, available_space, format_size,
 )
 from kiwix_source import get_source, is_cached, list_sources
 from pack import MAX_TEXT, clean, pack, sort_key
@@ -22,6 +22,17 @@ from wikipedia import WikipediaZim
 DEFAULT_CACHE = (ROOT / "build" if IN_CHECKOUT else ROOT / "cache") / "zim"
 VITAL = "vital-1-000"
 DEFAULT_SOURCE = "wikipedia_en_top_mini"
+PRESETS = {
+    "16mb": ("16 MB", 15_000_000),
+    "32mb": ("32 MB", 31_000_000),
+    "64mb": ("64 MB", 63_000_000),
+    "128mb": ("128 MB", 126_000_000),
+    "256mb": ("256 MB", 254_000_000),
+    "512mb": ("512 MB", 510_000_000),
+    "1gb": ("1 GB", 998_000_000),
+}
+SMALL_PRESETS = {"16mb": "vital-100", "32mb": "vital-250", "64mb": "vital-500"}
+SMALL_TOPICS = {"vital-100": 100, "vital-250": 250, "vital-500": 500}
 
 
 @dataclass(frozen=True)
@@ -38,7 +49,12 @@ class CardPlan:
 
 def load_topics():
     folder = ROOT / "packs"
-    topics = {VITAL: Topic("Vital 1,000", tuple(load_titles(folder / "vital-1000.txt")))}
+    vital = tuple(load_titles(folder / "vital-1000.txt"))
+    topics = {VITAL: Topic("Vital 1,000", vital)}
+    # Take every tenth title first so each selection spans the topical list.
+    compact = tuple(title for offset in range(10) for title in vital[offset::10])
+    for key, count in SMALL_TOPICS.items():
+        topics[key] = Topic(f"Vital selection {count}", compact[:count])
     data = json.loads((folder / "topics.json").read_text(encoding="utf-8"))
     topics.update({key: Topic(topic["name"], tuple(topic["titles"]))
                    for key, topic in data.items()})
@@ -67,10 +83,18 @@ class ZimCardBuilder:
         return self.source.size
 
     def preset(self, name):
+        if name in SMALL_PRESETS:
+            return {SMALL_PRESETS[name]: "intro"}
         if name == "128mb":
             return {VITAL: "intro"}
-        if name == "1gb":
-            return dict.fromkeys(self.topics, "sections")
+        if name == "256mb":
+            return {VITAL: "sections", "history": "intro", "geography": "intro",
+                    "physical-sciences": "intro"}
+        if name in ("512mb", "1gb"):
+            mode = "intro" if name == "512mb" else "sections"
+            selection = dict.fromkeys((key for key in self.topics if key not in SMALL_TOPICS), mode)
+            selection[VITAL] = "sections"
+            return selection
         raise ValueError(f"Unknown preset {name}.")
 
     def plan(self, selections, custom=None):
