@@ -55,7 +55,7 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 
 <img src="doc/screenshots/palm-m125-launcher.png" alt="Monochrome pWiki launcher icon on the Palm m125" width="160"> <img src="doc/screenshots/palm-sl10-radium.png" alt="Radium on the Sony CLIÉ SL10" width="160"> <img src="doc/screenshots/palm-tg50-chemical-elements.png" alt="Chemical elements on the Sony CLIÉ TG50" width="160">
 
-<img src="doc/screenshots/palm-dana-wide.png" alt="Chemical elements on the AlphaSmart Dana" width="560">
+<img src="doc/screenshots/palm-dana-keyboard.png" alt="The Radium link selected on the full-width AlphaSmart Dana display" width="560">
 
 ## Make your own collection
 
