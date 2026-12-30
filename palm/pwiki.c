@@ -55,6 +55,7 @@ Err FrmSetDIAPolicyAttr(FormPtr form, UInt16 policy) PINS_TRAP(14);
 
 typedef struct {
     FileRef file;
+    DmOpenRef database;
     UInt32 offset;
     UInt16 volume;
 } Card;
@@ -102,6 +103,83 @@ static const Char *status;
 static Location location, history[HISTORY];
 static Position next_page, page_history[PAGE_HISTORY];
 static Line lines[PAGE_LINES];
+
+static Boolean collection_open(void)
+{
+    return card.file || card.database;
+}
+
+static void close_collection(void)
+{
+    if (card.file)
+        VFSFileClose(card.file);
+    if (card.database)
+        DmCloseDatabase(card.database);
+    card.file = 0;
+    card.database = NULL;
+}
+
+/* A title or article can cross a database record boundary. */
+#define RECORD_BYTES 32768UL
+
+static int read_internal(void *context, unsigned long offset, unsigned char *data,
+                         unsigned int size)
+{
+    DmOpenRef database = (DmOpenRef)context;
+    MemHandle record;
+    const UInt8 *bytes;
+    UInt32 start, count;
+
+    while (size) {
+        start = offset % RECORD_BYTES;
+        count = RECORD_BYTES - start;
+        if (count > size)
+            count = size;
+        record = DmQueryRecord(database, (UInt16)(offset / RECORD_BYTES));
+        if (!record || MemHandleSize(record) < start + count)
+            return 0;
+        bytes = MemHandleLock(record);
+        if (!bytes)
+            return 0;
+        MemMove(data, bytes + start, count);
+        MemHandleUnlock(record);
+        data += count;
+        offset += count;
+        size -= count;
+    }
+    return 1;
+}
+
+static Boolean open_internal(LocalID id)
+{
+    UInt32 type, creator, size;
+    UInt16 attributes, count, i;
+    MemHandle record;
+
+    if (DmDatabaseInfo(0, id, NULL, &attributes, NULL, NULL, NULL, NULL, NULL,
+                       NULL, NULL, &type, &creator) != errNone ||
+        (attributes & dmHdrAttrResDB) || type != 'PWIK' || creator != 'pWik')
+        return false;
+    card.database = DmOpenDatabase(0, id, dmModeReadOnly);
+    if (!card.database)
+        return false;
+    count = DmNumRecords(card.database);
+    for (i = 0; i < count; ++i) {
+        record = DmQueryRecord(card.database, i);
+        if (!record)
+            break;
+        size = MemHandleSize(record);
+        if (!size || size > RECORD_BYTES)
+            break;
+        if (i == count - 1 &&
+            pw_open(&archive, read_internal, card.database, i * RECORD_BYTES + size))
+            return true;
+        if (size != RECORD_BYTES)
+            break;
+    }
+    close_collection();
+    return false;
+}
 
 static int read_card(void *context, unsigned long offset, unsigned char *data,
                      unsigned int size)
@@ -193,7 +271,7 @@ static Boolean update_query(void)
     UInt16 length, i;
     Boolean changed = false;
 
-    if (!card.file || reading)
+    if (!collection_open() || reading)
         return false;
     text = FldGetTextPtr(find);
     length = FldGetTextLength(find);
@@ -220,17 +298,12 @@ static void open_card(void)
     UInt32 iterator = vfsIteratorStart, size;
     UInt16 volume, i;
     Boolean card_found = false, invalid = false;
+    LocalID id;
 
-    if (card.file)
-        VFSFileClose(card.file);
-    card.file = 0;
+    close_collection();
     reading = false;
     history_count = result_count = 0;
-    if (!vfs) {
-        status = "This Palm has no card support.";
-        return;
-    }
-    while (iterator != vfsIteratorStop && VFSVolumeEnumerate(&volume, &iterator) == errNone) {
+    while (vfs && iterator != vfsIteratorStop && VFSVolumeEnumerate(&volume, &iterator) == errNone) {
         card_found = true;
         for (i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
             if (VFSFileOpen(volume, paths[i], vfsModeRead, &card.file) != errNone) {
@@ -249,8 +322,20 @@ static void open_card(void)
             card.file = 0;
         }
     }
-    status = invalid ? "Invalid pWiki collection." :
-             card_found ? "Put Wikipedia.pwk on the card." : "Insert a card and tap Open.";
+    if (invalid) {
+        status = "Invalid pWiki card file.";
+        return;
+    }
+    id = DmFindDatabase(0, "pWiki Wikipedia");
+    if (id) {
+        if (open_internal(id))
+            start_search();
+        else
+            status = "Cannot open Wikipedia.pdb.";
+        return;
+    }
+    status = !vfs ? "Install Wikipedia.pdb." :
+             card_found ? "Put Wikipedia.pwk on the card." : "Insert card or use Wikipedia.pdb.";
 }
 
 static Boolean text_record(TextReader *reader, UInt32 offset)
@@ -504,7 +589,7 @@ static void back(void)
 static void follow(const Line *line)
 {
     if (line->target == PW_NO_LINK)
-        status = "This article is missing from the card.";
+        status = "Article not in this collection.";
     else
         open_article(line->target, NULL);
 }
@@ -585,13 +670,13 @@ static void draw_content(void)
             if (i == selection)
                 WinPopDrawState();
         }
-        if (card.file && result_count == index_limit) {
+        if (collection_open() && result_count == index_limit) {
             PwArticle next;
             more = first_result + result_count < archive.search_count &&
                    pw_article(&archive, first_result + result_count, &next) &&
                    pw_matches(&next, query);
         }
-        enable(PrevButton, card.file && first_result > first_match);
+        enable(PrevButton, collection_open() && first_result > first_match);
         enable(NextButton, more);
     }
     FntSetFont(stdFont);
@@ -602,7 +687,7 @@ static void draw_content(void)
 
 static void draw_form(void)
 {
-    Boolean searchable = !reading && card.file;
+    Boolean searchable = !reading && collection_open();
 
     FrmSetFocus(form, noFocus);
     show_object(FindLabel, searchable);
@@ -655,7 +740,7 @@ static void resize(void)
         page_first = page_count = 0;
         if (reading)
             load_page();
-        else if (card.file)
+        else if (collection_open())
             load_results();
     }
 }
@@ -713,7 +798,7 @@ static Boolean action(UInt16 control)
     case NextButton:
         if (reading)
             change_page(control == NextButton);
-        else if (card.file)
+        else if (collection_open())
             scroll_results(control == NextButton, true);
         draw_content();
         return true;
@@ -726,7 +811,7 @@ static Boolean tap(Coord y)
 {
     UInt16 i;
 
-    if (y < BODY_TOP || y >= height - FOOTER || !card.file)
+    if (y < BODY_TOP || y >= height - FOOTER || !collection_open())
         return false;
     if (!reading) {
         i = (y - BODY_TOP) / index_height;
@@ -814,7 +899,7 @@ static Boolean dana_shortcut(const EventType *event)
     case 'o': case 'O': case 0x0f:
         return action(OpenButton);
     case 'p': case 'P': case 0x10:
-        return card.file && archive.search_count < archive.count && action(PacksButton);
+        return collection_open() && archive.search_count < archive.count && action(PacksButton);
     case 'f': case 'F': case 0x06:
         return reading && action(FindButton);
     default:
@@ -852,7 +937,7 @@ static Boolean key(EventPtr event)
     case vchrRockerDown:
         if (reading)
             return action(chr == vchrRockerUp ? PrevButton : NextButton);
-        if (card.file) {
+        if (collection_open()) {
             scroll_results(chr == vchrRockerDown, false);
             draw_content();
         }
@@ -935,8 +1020,8 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
     if (command != sysAppLaunchCmdNormalLaunch)
         return errNone;
     if (FtrGet(sysFtrCreator, sysFtrNumROMVersion, &version) != errNone ||
-        version < sysMakeROMVersion(4, 0, 0, sysROMStageDevelopment, 0)) {
-        FrmAlert(NeedPalmOS4);
+        version < sysMakeROMVersion(3, 5, 0, sysROMStageDevelopment, 0)) {
+        FrmAlert(NeedPalmOS35);
         return sysErrRomIncompatible;
     }
     dia = version >= sysMakeROMVersion(5, 0, 0, sysROMStageDevelopment, 0) &&
@@ -960,8 +1045,7 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
             if (card.file && (event.eType == penDownEvent || event.eType == keyDownEvent ||
                               event.eType == winEnterEvent) &&
                 VFSVolumeInfo(card.volume, &volume) == vfsErrVolumeBadRef) {
-                VFSFileClose(card.file);
-                card.file = 0;
+                close_collection();
                 reading = false;
                 result_count = history_count = 0;
                 status = "Insert a card and tap Open.";
@@ -976,7 +1060,6 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
         }
     } while (event.eType != appStopEvent);
     FrmCloseAllForms();
-    if (card.file)
-        VFSFileClose(card.file);
+    close_collection();
     return errNone;
 }

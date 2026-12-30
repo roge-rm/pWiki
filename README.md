@@ -1,6 +1,6 @@
 # pWiki
 
-pWiki is an offline Wikipedia reader for Windows CE and Palm OS. Pick the articles you want on your computer, then copy them to a memory card.
+pWiki is an offline Wikipedia reader for Windows CE, Windows Mobile and Palm OS. Pick articles on your computer and put them on a card or in your Palm's internal memory.
 
 <img src="doc/screenshots/article.png" alt="Astronomy on the HP 360LX" width="640">
 
@@ -8,29 +8,37 @@ pWiki is an offline Wikipedia reader for Windows CE and Palm OS. Pick the articl
 
 ## Quick start
 
-1. Download the reader for your device from the [PDA downloads page](https://hunke.ws/pda/) and `pWiki-card-builder.zip` from [GitHub Releases](https://github.com/roge-rm/pWiki/releases/latest).
+1. Download [pWiki-card-builder.zip](https://github.com/roge-rm/pWiki/releases/latest/download/pWiki-card-builder.zip) on your computer. It includes all four readers.
 2. [Make a collection](#make-a-collection) with the card builder.
-3. Copy `Wikipedia.pwk` to the top level of the card and [set up the device](#set-up-the-device).
+3. [Set up the device](#set-up-the-device) with the files for your model.
+
+If you already have a collection, get just the reader from [GitHub Releases](https://github.com/roge-rm/pWiki/releases/latest) or the [PDA downloads page](https://hunke.ws/pda/#pwiki).
 
 ## Supported devices
 
-| Platform | Devices | Card |
-| --- | --- | --- |
-| Windows CE 2.0 (SH-3) | HP 360LX | CompactFlash |
-| Palm OS 4.0 or newer with VFS | Palm TX, Palm m125, AlphaSmart Dana | SD |
-| Palm OS 4.0 or newer with VFS | Sony CLIÉ SL10 and TG50 | Memory Stick |
+| Device in the builder | Platform and models | Storage | Reader download |
+| --- | --- | --- | --- |
+| HP 360LX | Windows CE 2.0 on SH-3 | CompactFlash | `pWiki-0.8.0-ce-sh3.zip` |
+| Jornada 720/728/820 | Windows CE 2.11 or 3.0 on StrongARM, including Handheld PC 2000 | CompactFlash | `pWiki-0.8.0-hpc-arm.zip` |
+| Windows Mobile | Windows Mobile 2003 through 6.5 on ARM touchscreen devices, including Pocket PCs | Card or internal storage | `pWiki-0.8.0-winmobile-arm.zip` |
+| Palm internal | Palm OS 3.5 or newer with 68k support, including the Palm IIIxe | Internal memory | `pWiki.prc` |
+| Palm card | Palm OS 3.5 or newer with VFS, including the Palm TX, Palm m125 and AlphaSmart Dana | SD | `pWiki.prc` |
+| Palm card | Sony CLIÉ SL10 and TG50 with VFS | Memory Stick | `pWiki.prc` |
 
-The HP 360LX has been tested on hardware. The Palm models were tested in emulation with the same 68k build. The m125 and Dana used a 32 MiB FAT12 SD card and both CLIÉs used an original 16 MB Memory Stick.
+Version 0.8.0 was tested in [Frond](https://github.com/roge-rm/frond) on the HP 360LX, Jornada 720 and 820, Pocket PC 2003 SE, Windows Mobile 5, Windows Mobile 6.5 Professional, Palm IIIxe, Sony CLIÉ TG50, Palm TX and AlphaSmart Dana. The IIIxe and TG50 used collections installed directly in internal memory with Frond. The TX and Dana used SD cards.
+
+Earlier builds were tested on the physical HP 360LX and in emulation on the Palm models with cards. The m125 and Dana used a 32 MiB FAT12 SD card and both CLIÉs used an original 16 MB Memory Stick.
 
 ## Make a collection
 
 Extract `pWiki-card-builder.zip` on your computer. The builder needs Python with Tk and `libzim`. The [kit instructions](KIT.md) cover setup and terminal commands.
 
 1. Click **Choose source…** to pick an English Wikipedia snapshot from Kiwix. The picker shows each snapshot's date and download size. Use **Use local ZIM…** if you already have one.
-2. Pick a starting collection from the **Preset** dropdown, sized for cards from 16 MB to 1 GB. You can change the topics and choose **Introductions** or **Article sections** for each one. **Add title list…** adds your own list of titles or English Wikipedia URLs.
-3. Choose an output folder and click **Build card**. The builder downloads the ZIM if needed, checks the card size and lists any titles it couldn't find.
+2. Choose your **Device** and a **Preset**. Presets range from 2 MB to 1 GB. For **Palm internal**, choose 2, 4 or 6 MB and leave room for the reader and your other files.
+3. Choose **Introductions** or **Article sections** for each topic. **Add title list…** adds your own list of titles or English Wikipedia URLs.
+4. Choose a separate output folder and click **Build card** or **Build PDB**. The builder downloads the ZIM if needed, checks the size and lists any titles it couldn't find.
 
-<img src="doc/screenshots/card-builder-presets.png" alt="The card builder showing the card-size preset dropdown and Kiwix download size">
+<img src="doc/screenshots/card-builder-presets.png" alt="The card builder with Palm internal and the 4 MB preset selected for 40 article introductions">
 
 ### Picking a source
 
@@ -43,26 +51,34 @@ The ZIM stays on your computer in `cache/zim` inside the builder folder. Click *
 
 ## Set up the device
 
-### Windows CE
+For Windows, the builder puts the matching `pWiki.exe` in the output folder. If you downloaded a reader separately, extract `pWiki.exe` from the ZIP for your model.
 
-1. Copy `Wikipedia.pwk` and `pWiki.exe` to the top level of the CompactFlash card. `pWiki.exe` is in the Windows CE reader ZIP and the card builder ZIP.
-2. Put the card in the HP 360LX and open **Storage Card** in **My Handheld PC**.
+### Handheld PC
+
+1. Copy `Wikipedia.pwk` and `pWiki.exe` from the output folder to the top level of the CompactFlash card.
+2. Put the card in the handheld and open **Storage Card** in **My Handheld PC**.
 3. Start `pWiki.exe`, tap **Open** (or press **Ctrl+O**) and choose the `.pwk` file.
+
+### Windows Mobile
+
+1. Copy `Wikipedia.pwk` and `pWiki.exe` from the output folder to the same folder on the device or card.
+2. Start `pWiki.exe` in **File Explorer**. It opens the collection beside it. Tap **Keyboard** to show or hide the on-screen keyboard.
 
 ### Palm OS
 
-1. Copy `Wikipedia.pwk` to the top level of the SD card or Memory Stick.
-2. Install `pWiki.prc` in the Palm's internal memory.
-3. Put the card in the Palm and open **pWiki** from **Applications**. It finds `Wikipedia.pwk` on the card by itself. Tap **Open** after swapping cards.
+Use HotSync to install `pWiki.prc` in internal memory. In the kit it's in the `palm` folder. The same 68k reader runs on Palm OS 5 ARM devices such as the TX.
 
-If Applications shows only the card, choose **All** or **Unfiled** to see the pWiki icon.
+- **Palm card**. Copy `Wikipedia.pwk` to the top level of the SD card or Memory Stick. Tap **Open** after swapping cards.
+- **Palm internal**. Install `Wikipedia.pdb` in internal memory using HotSync.
+
+Open **pWiki** from **Applications**. It looks on the card first, then in internal memory. If **Applications** shows only the card, choose **All** or **Unfiled** to see the pWiki icon.
 
 ## Read articles
 
-- Type the start of a title in **Find title** (Windows CE) or **Find** (Palm OS) and tap a match.
+- Type the start of a title in the search box and tap a match. The box is labelled **Find title** on Windows CE and **Find** on Palm OS. On Windows Mobile it’s beside **Keyboard**.
 - **Packs** lists the topics in the collection.
 - Tap a link to follow it. Links to articles that aren't in your collection still show the title.
-- **Prev** and **Next** turn pages, **Back** goes to the previous article and **Find** returns to the title list.
+- **Prev** and **Next** page through matching titles or the open article. **Back** goes to the previous article and **Find** returns to the title list.
 
 On the Palm TX, close the input area to see more of the page. On the AlphaSmart Dana, pWiki uses the full 560 × 160 screen.
 
@@ -71,6 +87,7 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 | Keys | Windows CE | AlphaSmart Dana |
 | --- | --- | --- |
 | Up / Down | Select a title or turn pages | Select a title or turn pages |
+| Page Up / Page Down | Page through titles or an article | |
 | Fn+Up / Fn+Down | | Move a page at a time |
 | Tab / Shift+Tab | Select the next or previous link | Select the next or previous link |
 | Enter | Open the selected title or link | Open the selected title or link |
@@ -84,6 +101,18 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 | HP 360LX title list |
 | --- |
 | <img src="doc/screenshots/title-index.png" alt="Title list on the HP 360LX" width="640"> |
+
+| HP Jornada 720 with Hydrogen selected |
+| --- |
+| <img src="doc/screenshots/jornada-720-article.png" alt="Hydrogen selected in Chemical elements on the HP Jornada 720" width="640"> |
+
+| Windows Mobile 6.5 Professional article | Windows Mobile 6.5 Professional keyboard |
+| --- | --- |
+| <img src="doc/screenshots/wm-carbon.png" alt="Carbon on Windows Mobile 6.5 Professional" width="240"> | <img src="doc/screenshots/wm-keys.png" alt="Title list above the on-screen keyboard on Windows Mobile 6.5 Professional" width="240"> |
+
+| Palm IIIxe reading from internal memory |
+| --- |
+| <img src="doc/screenshots/palm-iiixe-oxygen.png" alt="Oxygen on the Palm IIIxe" width="160"> |
 
 | Palm TX launcher | Palm TX title list | Palm TX article |
 | --- | --- | --- |
@@ -101,7 +130,7 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 
 Builds go to `/srv/debug/pWiki`. Set `BUILD_ROOT` in Make to use another folder.
 
-### Windows CE reader
+### Windows CE and Windows Mobile readers
 
 Use Wine with the WCE200 SH-3 tools from eMbedded Visual Tools 3.0 and the H/PC 2000 SDK. The Makefile looks for the compiler in `C:\evc3\cd1\WCE\WCE200\BIN` and the SDK headers in `C:\evc3\cd2\HPC30SDK\INCLUDE`. Python 3 with Pillow builds the icon resource.
 
@@ -109,7 +138,14 @@ Use Wine with the WCE200 SH-3 tools from eMbedded Visual Tools 3.0 and the H/PC 
 make CE_PREFIX=/path/to/wine-prefix check-ce
 ```
 
-The Wine prefix defaults to `build/wine-evc3` and the build goes to `/srv/debug/pWiki/ce`. To check an existing build against the Windows CE 2.0 SH-3 target and the HP 360LX COREDLL imports, run:
+For ARM, add the WCE300 tools in `C:\evc3\WCE\WCE300\BIN` and the Pocket PC SDK in `C:\evc3\POCKTSDK\PROGRAM FILES`. Build the Handheld PC and Windows Mobile readers separately.
+
+```sh
+make CE_PREFIX=/path/to/wine-prefix CE_TARGET=hpcarm check-ce
+make CE_PREFIX=/path/to/wine-prefix CE_TARGET=mobile check-ce
+```
+
+The Wine prefix defaults to `build/wine-evc3` and the three builds go to `ce`, `hpcarm` and `mobile` under `BUILD_ROOT`. This checks an existing build against the Windows CE 2.0 SH-3 target and the HP 360LX COREDLL imports.
 
 ```sh
 python3 tools/check_ce.py /path/to/pWiki.exe
@@ -127,21 +163,23 @@ This makes `/srv/debug/pWiki/palm/pWiki.prc`.
 
 ### Sample collection
 
-`make sample` builds `/srv/debug/pWiki/ce/sample.pwk`, which works on either platform. Copy it to the card, search for `che` and open *Chemical elements*. Its last page ends at Fermium.
+`make sample` builds `/srv/debug/pWiki/ce/sample.pwk`, which all four readers can open. Copy it to the card, search for `che` and open *Chemical elements*. Its last page ends at Fermium.
 
 ### Card builder kit
 
-Build the Windows CE reader first, then run:
+Build all three Windows readers and the Palm PRC first, then run the packager.
 
 ```sh
 python3 tools/package_kit.py
 ```
 
-This makes `/srv/debug/pWiki/tools-kit/pWiki-card-builder.zip` with the builder, title lists and the Windows CE reader. Use `--exe` for a different reader build or `--output` for a different folder.
+This makes `/srv/debug/pWiki/tools-kit/pWiki-card-builder.zip` with the builder, title lists and all four readers. Use `--build-root` to match a custom `BUILD_ROOT`, `--exe` to override the SH-3 reader or `--output` for a different destination.
 
 ### Build a card from the command line
 
-You need Python with `libzim` and a local English Wikipedia ZIM. A `nopic` or `maxi` ZIM keeps article sections and a `mini` ZIM has introductions.
+For the same device choices as the desktop builder, use the [terminal picker](KIT.md#terminal-picker).
+
+To build with a specific Windows reader, you need Python with `libzim` and a local English Wikipedia ZIM. A `nopic` or `maxi` ZIM keeps article sections and a `mini` ZIM has introductions.
 
 Make a UTF-8 text file with one title or English Wikipedia URL per line. Blank lines and lines starting with `#` are skipped. `--exe` takes `pWiki.exe` from the kit or your own Windows CE build.
 
@@ -161,8 +199,10 @@ The bundled [Vital 1,000 list](packs/vital-1000.txt) has 999 titles from [Wikipe
 
 ### Pack a JSON collection
 
+To build a card file from JSON, run this command.
+
 ```sh
 python3 tools/pack.py articles.json Wikipedia.pwk
 ```
 
-builds a card file from JSON. [The archive format](FORMAT.md) describes the input fields and binary layout. The readers use the device's built-in fonts, so some characters show as `?`.
+[The archive format](FORMAT.md) describes the input fields and binary layout. The readers use the device's built-in fonts, so some characters show as `?`.

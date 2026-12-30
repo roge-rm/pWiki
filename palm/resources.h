@@ -10,6 +10,6 @@
 #define NextButton 1006
 #define BackButton 1007
 #define FindButton 1008
-#define NeedPalmOS4 1009
+#define NeedPalmOS35 1009
 
 #endif

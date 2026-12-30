@@ -54,3 +54,7 @@ Articles are consecutive records. A record can be read independently from its of
 | After text | 2 | Total record size in bytes, including this field |
 
 Paragraphs, headings and list items longer than 120 code units are split into continuation records. Link labels must fit in one record. The CE reader accepts files under 2 GiB. It reads the title index and article records from the card as needed.
+
+## Palm internal memory
+
+`Wikipedia.pdb` is a Palm record database named `pWiki Wikipedia` with type `PWIK` and creator `pWik`. The database header and record offsets use big-endian integers. Concatenating the records in order gives the original little-endian `.pwk` file. Each record holds 32,768 bytes except the last, which holds 1 to 32,768 bytes. Index entries and article data can cross record boundaries.

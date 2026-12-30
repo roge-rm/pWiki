@@ -23,6 +23,12 @@ DEFAULT_CATALOGUE = (
     DEBUG_ROOT / "downloads/packs/catalogue.json" if IN_CHECKOUT else ROOT / "catalogue.json"
 )
 DEFAULT_EXE = DEBUG_ROOT / "ce/pWiki.exe" if IN_CHECKOUT else ROOT / "pWiki.exe"
+READERS = DEBUG_ROOT if IN_CHECKOUT else ROOT
+EXECUTABLES = {
+    "hpc-sh3": DEFAULT_EXE,
+    "hpc-arm": READERS / "hpcarm/pWiki.exe",
+    "winmobile-arm": READERS / "mobile/pWiki.exe",
+}
 DEFAULT_CACHE = (
     Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     / "pWiki" / "packs"
@@ -33,6 +39,17 @@ PRESETS = {"128mb": ("128 MB card", 126_000_000), "1gb": ("1 GB card", 998_000_0
 EXE_NAME = "pWiki.exe"
 ARCHIVE_NAME = "Wikipedia.pwk"
 CHUNK_SIZE = 256 * 1024
+
+
+def check_reader(reader, destination):
+    if not reader.is_file():
+        raise ValueError(f"Could not find the pWiki reader at {reader}.")
+    output = destination / EXE_NAME
+    resolved = output.resolve()
+    for source in (*EXECUTABLES.values(), reader):
+        if resolved == source.resolve() or (
+                output.exists() and source.exists() and output.samefile(source)):
+            raise ValueError("Choose a separate output folder to avoid replacing a pWiki reader.")
 
 
 def format_size(size):
@@ -234,6 +251,7 @@ class CardBuilder:
         return custom, missing_titles
 
     def _check_destination(self, plan, destination, capacity, replace):
+        check_reader(self.executable, destination)
         required = self.card_size(plan)
         if capacity is not None and required > capacity:
             raise ValueError(f"Card files use {format_size(required)}. The selected card allows "
@@ -282,9 +300,9 @@ class CardBuilder:
         return destination
 
     @staticmethod
-    def _install(staged, destination, replace):
+    def _install(staged, destination, replace, archive_name=ARCHIVE_NAME, include_reader=True):
         existing_reader = destination / EXE_NAME
-        existing_archive = destination / ARCHIVE_NAME
+        existing_archive = destination / archive_name
         backup = staged / "previous.exe"
         lock = destination / ".pwiki-install"
         try:
@@ -292,14 +310,18 @@ class CardBuilder:
         except FileExistsError as error:
             raise ValueError("This folder is busy installing pWiki files.") from error
         try:
-            for path in (existing_reader, existing_archive):
+            targets = (existing_reader, existing_archive) if include_reader else (existing_archive,)
+            for path in targets:
                 if _exists(path) and (not replace or path.is_symlink() or not path.is_file()):
                     raise ValueError(f"{path.name} changed during the build. Choose another folder or try again.")
+            if not include_reader:
+                os.replace(staged / archive_name, existing_archive)
+                return
             if existing_reader.is_file():
                 shutil.copyfile(existing_reader, backup)
             os.replace(staged / EXE_NAME, existing_reader)
             try:
-                os.replace(staged / ARCHIVE_NAME, existing_archive)
+                os.replace(staged / archive_name, existing_archive)
             except BaseException:
                 if backup.is_file():
                     os.replace(backup, existing_reader)

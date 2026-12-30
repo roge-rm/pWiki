@@ -34,10 +34,12 @@ WINDOWS_LAUNCHER = (
 )
 
 
-def write_desktop_zip(reader, output):
+def write_desktop_zip(reader, output, build_root):
     folder = "pWiki-card-builder"
     files = [(ROOT / name, name) for name in DESKTOP_FILES]
     files.extend(((reader, "pWiki.exe"), (ROOT / "KIT.md", "README.md")))
+    files.extend((build_root / name, name) for name in (
+        "hpcarm/pWiki.exe", "mobile/pWiki.exe", "palm/pWiki.prc"))
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=5) as kit:
         for path, name in files:
             kit.write(path, f"{folder}/{name}")
@@ -62,7 +64,7 @@ h1{line-height:1.2}a{color:#185952}
     (output / "index.html").write_text(page, encoding="utf-8")
 
 
-def package(reader, output):
+def package(reader, output, build_root=DEBUG):
     if output.exists():
         raise ValueError(f"output already exists: {output}")
     if not reader.is_file():
@@ -75,7 +77,7 @@ def package(reader, output):
     with tempfile.TemporaryDirectory(prefix=".pwiki-kit-", dir=output.parent) as temporary:
         staged = Path(temporary) / "downloads"
         staged.mkdir()
-        write_desktop_zip(reader, staged / "pWiki-card-builder.zip")
+        write_desktop_zip(reader, staged / "pWiki-card-builder.zip", build_root)
         shutil.copyfile(ROOT / "KIT.md", staged / "README.md")
         write_index(staged)
         staged.rename(output)
@@ -83,12 +85,12 @@ def package(reader, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, default=DEBUG / "ce/pWiki.exe",
-                        help="Windows CE reader to include in the builder ZIP")
+    parser.add_argument("--build-root", type=Path, default=DEBUG)
+    parser.add_argument("--exe", type=Path, help="override the HP 360LX reader")
     parser.add_argument("--output", type=Path, default=DEBUG / "tools-kit")
     args = parser.parse_args()
     try:
-        package(args.exe, args.output)
+        package(args.exe or args.build_root / "ce/pWiki.exe", args.output, args.build_root)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Could not prepare the download kit: {error}\n")
     print(f"Downloads are ready in {args.output}")

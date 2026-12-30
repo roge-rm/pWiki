@@ -7,7 +7,9 @@ from functools import lru_cache
 from pathlib import Path
 import shutil
 import tempfile
+import time
 
+from card_builder import check_reader
 from pack import MAX_TEXT, clean, pack, sort_key
 from wikipedia import WikipediaZim, selected_title
 
@@ -35,14 +37,25 @@ def load_titles(path):
     return titles
 
 
-def collect(source, selections):
+def collect(source, selections, progress=None):
+    last_update = 0.0
+
+    def report(message, index, total):
+        nonlocal last_update
+        if progress:
+            now = time.monotonic()
+            if index == total or now - last_update >= 0.2:
+                progress(message, index, total)
+                last_update = now
+
     missing = defaultdict(list)
     requests = {}
     members = {}
     lookup = lru_cache(maxsize=32768)(source.find)
     for name, sections, titles in selections:
         members[name] = {}
-        for title in titles:
+        for index, title in enumerate(titles, 1):
+            report(f"Looking up {name}", index, len(titles))
             found = lookup(title)
             if found is None:
                 missing[name].append(title)
@@ -53,7 +66,8 @@ def collect(source, selections):
 
     selected = {}
     seen = set()
-    for path, (title, sections) in requests.items():
+    for index, (path, (title, sections)) in enumerate(requests.items(), 1):
+        report("Reading articles", index, len(requests))
         key = sort_key(clean(title))
         if not key or len(key) > MAX_TEXT or key in seen:
             continue
@@ -62,7 +76,8 @@ def collect(source, selections):
             selected[path] = {"title": title, "records": records}
             seen.add(key)
 
-    for article in selected.values():
+    for index, article in enumerate(selected.values(), 1):
+        report("Checking links", index, len(selected))
         for record in article["records"]:
             if record["kind"] != "link":
                 continue
@@ -97,8 +112,7 @@ def report_size(label, size):
 
 
 def build_card(source, selections, executable, output, card):
-    if not executable.is_file():
-        raise ValueError(f"reader executable is missing: {executable}")
+    check_reader(executable, output)
     if card is not None and not card.is_dir():
         raise ValueError(f"card path must be a mounted directory: {card}")
     articles, pages, missing = collect(source, selections)

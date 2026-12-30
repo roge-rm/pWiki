@@ -48,9 +48,10 @@ def article_title(path):
 def selected_title(line):
     line = line.strip()
     if "://" not in line and not line.startswith("//"):
-        return article_title(line.split("#", 1)[0])
+        return article_title(line)
     url = urlsplit(line)
-    if url.scheme in {"http", "https"} and url.netloc == HOST and url.path.startswith("/wiki/"):
+    if (url.scheme in {"", "http", "https"} and url.netloc.lower() in {HOST, "en.m.wikipedia.org"}
+            and url.path.startswith("/wiki/")):
         return article_title(url.path[6:])
     return ""
 
@@ -107,10 +108,10 @@ class ArticleHTML(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        classes = set(attrs.get("class", "").split())
+        classes = set((attrs.get("class") or "").split())
         own_skip = (tag in SKIP_TAGS or bool(SKIP_CLASSES & classes) or
                     "hidden" in attrs or attrs.get("aria-hidden") == "true" or
-                    "display:none" in attrs.get("style", "").replace(" ", ""))
+                    "display:none" in (attrs.get("style") or "").replace(" ", ""))
         if tag not in VOID:
             self.stack.append((tag, own_skip))
             self.skip += own_skip

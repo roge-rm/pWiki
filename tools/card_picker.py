@@ -4,7 +4,7 @@
 import argparse
 from pathlib import Path
 from queue import Empty, Queue
-from threading import Thread
+from threading import Event, Thread
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
@@ -12,7 +12,7 @@ from kiwix_source import list_sources
 from zim_card import (
     ZimCardBuilder,
     DEFAULT_CACHE,
-    DEFAULT_EXE,
+    DEVICES,
     DEFAULT_OUTPUT,
     PRESETS,
     available_space,
@@ -29,6 +29,7 @@ ACCENT = "#1b6158"
 TOP = "#163a3b"
 ERROR = "#9b3023"
 DETAIL = {"Introductions": "intro", "Article sections": "sections"}
+DEVICE_IDS = {label: key for key, label in DEVICES.items()}
 SIZES = {label: key for key, (label, _) in PRESETS.items()}
 PRESET_CHOICES = {**SIZES, "Custom": None}
 CAPACITY = {**SIZES, "Use destination": None}
@@ -50,7 +51,10 @@ class CardPicker:
         self.custom = None
         self.busy = None
         self.events = Queue()
+        self.cancelled = Event()
+        self.installing = Event()
         self.topic_controls = {}
+        self.device = tk.StringVar(value=DEVICES["hpc-sh3"])
         self.preset = tk.StringVar(value="128 MB")
         self.card_capacity = tk.StringVar(value="128 MB")
         self.destination = tk.StringVar(value=str(DEFAULT_OUTPUT))
@@ -58,7 +62,7 @@ class CardPicker:
         self.status = tk.StringVar()
         self.custom_summary = tk.StringVar()
         self.values = {name: tk.StringVar(value="—") for name in
-                       ("Titles selected", "Source download", "Card files", "Free on destination")}
+                       ("Titles selected", "Source download", "Output size", "Free on destination")}
 
         window.title("pWiki Card Builder")
         window.geometry("960x710")
@@ -127,8 +131,13 @@ class CardPicker:
 
         presets = ttk.Frame(content)
         presets.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
-        ttk.Label(presets, text="Preset").pack(side="left", padx=(0, 14))
-        self.preset_control = ttk.Combobox(presets, textvariable=self.preset, width=14,
+        ttk.Label(presets, text="Device").pack(side="left", padx=(0, 8))
+        self.device_control = ttk.Combobox(presets, textvariable=self.device, width=21,
+                                           values=tuple(DEVICE_IDS), state="readonly")
+        self.device_control.pack(side="left")
+        self.device_control.bind("<<ComboboxSelected>>", self.change_device)
+        ttk.Label(presets, text="Preset").pack(side="left", padx=(16, 8))
+        self.preset_control = ttk.Combobox(presets, textvariable=self.preset, width=9,
                                            values=tuple(PRESET_CHOICES), state="readonly")
         self.preset_control.pack(side="left")
         self.preset_control.bind("<<ComboboxSelected>>", self.apply_preset)
@@ -136,7 +145,7 @@ class CardPicker:
                                              width=14, values=tuple(CAPACITY), state="readonly")
         self.capacity_control.pack(side="right")
         self.capacity_control.bind("<<ComboboxSelected>>", lambda _: self.refresh())
-        ttk.Label(presets, text="Card capacity").pack(side="right", padx=(0, 8))
+        ttk.Label(presets, text="Capacity").pack(side="right", padx=(0, 8))
 
         packs = ttk.Frame(content)
         packs.grid(row=1, column=0, sticky="nsew", padx=(0, 16))
@@ -191,6 +200,9 @@ class CardPicker:
         self.build_button = ttk.Button(output, text="Build card", style="Primary.TButton",
                                        command=self.build)
         self.build_button.grid(row=1, column=2, sticky="e", padx=(8, 0), pady=(5, 0))
+        self.cancel_button = ttk.Button(output, text="Cancel", command=self.cancel)
+        self.cancel_button.grid(row=1, column=2, sticky="ew", padx=(8, 0), pady=(5, 0))
+        self.cancel_button.grid_remove()
         self.progress = ttk.Progressbar(output, mode="determinate", length=120)
         self.progress.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         self.progress.grid_remove()
@@ -199,7 +211,7 @@ class CardPicker:
         self.status_label.bind("<Configure>", lambda event: self.status_label.configure(
             wraplength=max(1, event.width - 8)))
         self.controls = [self.source_button, self.custom_button, self.remove_button,
-                         self.preset_control, self.capacity_control,
+                         self.device_control, self.preset_control, self.capacity_control,
                          self.output_entry, self.output_button]
 
     def populate_topics(self):
@@ -232,7 +244,7 @@ class CardPicker:
         self.canvas.yview_moveto(0)
 
     def article_modes(self):
-        if self.source is not None and "_mini_" in self.source.filename:
+        if self.builder.introductions_only:
             return ("Introductions",)
         return tuple(DETAIL)
 
@@ -240,6 +252,20 @@ class CardPicker:
         direction = -1 if event.num == 4 or event.delta > 0 else 1
         self.canvas.yview_scroll(direction, "units")
         return "break"
+
+    def change_device(self, _event=None):
+        device = DEVICE_IDS[self.device.get()]
+        if self.builder:
+            self.builder.device = device
+        internal = device == "palm-internal"
+        self.build_button.configure(text="Build PDB" if internal else "Build card")
+        if internal:
+            self.card_capacity.set("4 MB")
+            if self.preset.get() != "Custom":
+                self.preset.set("4 MB")
+                self.apply_preset()
+                return
+        self.refresh()
 
     def apply_preset(self, _event=None):
         key = PRESET_CHOICES[self.preset.get()]
@@ -400,10 +426,11 @@ class CardPicker:
             if not destination:
                 self.show_status("Choose a destination folder.")
             else:
+                self.builder.check_reader(Path(destination).expanduser())
                 self.plan = plan
                 self.show_status("")
                 self.build_button.state(["!disabled"])
-        except (OSError, ValueError) as error:
+        except (OSError, RuntimeError, ValueError) as error:
             self.show_status(str(error), error=True)
 
     def capacity(self):
@@ -417,11 +444,14 @@ class CardPicker:
     def build(self):
         if self.plan is None or self.busy is not None:
             return
+        self.refresh()
+        if self.plan is None:
+            return
         plan = self.plan
         destination = Path(self.destination.get().strip()).expanduser()
-        replace = any((destination / name).exists() for name in ("Wikipedia.pwk", "pWiki.exe"))
+        replace = any((destination / name).exists() for name in self.builder.filenames)
         if replace and not messagebox.askyesno(
-                "Replace card files", "Replace the existing pWiki files in this folder?",
+                "Replace files", f"Replace {' and '.join(self.builder.filenames)} in this folder?",
                 parent=self.window, default="no"):
             return
         download = self.builder.download_size
@@ -435,6 +465,13 @@ class CardPicker:
             plan, destination, progress=report, capacity=capacity, replace=replace),
             context=destination)
 
+    def cancel(self):
+        if self.installing.is_set():
+            return
+        self.cancelled.set()
+        self.cancel_button.state(["disabled"])
+        self.show_status("Cancelling…")
+
     def load_sources(self, reopen=False):
         self.start("sources", "Checking Kiwix for current sources…",
                    lambda _report: list_sources(), context=reopen)
@@ -445,6 +482,12 @@ class CardPicker:
 
     def start(self, task, status, work, context=None):
         self.busy = task
+        self.cancelled.clear()
+        self.installing.clear()
+        if task == "build":
+            self.build_button.grid_remove()
+            self.cancel_button.state(["!disabled"])
+            self.cancel_button.grid()
         self.show_status(status)
         self.progress.grid()
         self.progress.configure(mode="indeterminate")
@@ -452,6 +495,10 @@ class CardPicker:
         self.set_busy(True)
 
         def report(message, completed=None, total=None):
+            if message == "Installing card files":
+                self.installing.set()
+            if self.cancelled.is_set():
+                raise InterruptedError("Build cancelled.")
             self.events.put(("progress", (message, completed, total)))
 
         def worker():
@@ -490,9 +537,14 @@ class CardPicker:
             while True:
                 event, payload = self.events.get_nowait()
                 if event == "progress":
-                    self.show_progress(*payload)
+                    if self.installing.is_set():
+                        self.cancel_button.state(["disabled"])
+                    if not self.cancelled.is_set():
+                        self.show_progress(*payload)
                 else:
                     self.busy = None
+                    self.cancel_button.grid_remove()
+                    self.build_button.grid()
                     self.progress.stop()
                     self.progress.grid_remove()
                     self.set_busy(False)
@@ -500,7 +552,7 @@ class CardPicker:
                         if self.builder is None:
                             self.snapshot.set("Choose a Wikipedia source")
                         self.refresh()
-                        self.show_status(payload, error=True)
+                        self.show_status(payload, error=not self.cancelled.is_set())
                     else:
                         self.finish(*payload)
         except Empty:
@@ -527,6 +579,7 @@ class CardPicker:
         elif task == "source":
             first = self.builder is None
             self.builder = result
+            self.builder.device = DEVICE_IDS[self.device.get()]
             archive, self.source = context
             if self.source is None:
                 self.snapshot.set(Path(archive).name)
@@ -538,20 +591,22 @@ class CardPicker:
                 self.custom = name, "intro", path
             self.populate_topics()
             self.set_busy(False)
-            if first:
+            if first or self.preset.get() != "Custom":
+                capacity = self.card_capacity.get()
                 self.apply_preset()
+                self.card_capacity.set(capacity)
             else:
                 self.refresh()
         elif task == "build":
             self.refresh()
             folder = Path(result or context).resolve()
             try:
-                added = sum((folder / name).stat().st_size for name in ("Wikipedia.pwk", "pWiki.exe"))
+                added = sum((folder / name).stat().st_size for name in self.builder.filenames)
             except OSError:
                 pass
             else:
-                self.values["Card files"].set(display_size(added))
-            self.show_status(f"Card files saved to {folder}")
+                self.values["Output size"].set(display_size(added))
+            self.show_status(f"Saved {', '.join(self.builder.filenames)} to {folder}")
             missing = [f"{topic}: {title}" for topic, titles in self.builder.missing.items()
                        for title in titles]
             if missing:
@@ -575,7 +630,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zim", type=Path, help="use an existing Wikipedia ZIM")
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
-    parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    parser.add_argument("--exe", type=Path, help="override the selected Windows reader")
     args = parser.parse_args()
     window = tk.Tk()
     CardPicker(window, args.zim, args.cache, args.exe)

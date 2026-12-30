@@ -1,6 +1,6 @@
 #include "resources.h"
 
-VERSION ID 1 "0.7.1"
+VERSION ID 1 "0.8.0"
 
 // Let the Dana start pWiki in its full-screen mode.
 HEX "wTap" ID 1000 0x00 0x00 0x00 0x01
@@ -19,10 +19,10 @@ BEGIN
   BUTTON "Find" ID FindButton AT (39 145 34 13) NONUSABLE
 END
 
-ALERT ID NeedPalmOS4
+ALERT ID NeedPalmOS35
 BEGIN
   TITLE "pWiki"
-  MESSAGE "pWiki needs Palm OS 4 or newer."
+  MESSAGE "pWiki needs Palm OS 3.5 or newer."
   BUTTONS "OK"
 END
 
