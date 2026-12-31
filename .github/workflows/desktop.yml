@@ -40,6 +40,15 @@ jobs:
           curl -fLSs --retry 3 https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip -o build/kit.zip
           python -m pip install --only-binary=:all: -r tools/requirements-desktop.txt
           python -c "import tkinter, libzim.reader"
+      - name: Check saved choices and the picker
+        shell: bash
+        run: |
+          python -B tools/test_desktop.py
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a python -B tools/test_picker.py
+          else
+            python -B tools/test_picker.py
+          fi
       - name: Build the AppImage
         if: runner.os == 'Linux'
         run: |
@@ -57,14 +66,22 @@ jobs:
         shell: pwsh
         run: |
           $process = Start-Process $env:PACKAGE -ArgumentList '--self-test' -PassThru -Wait
-          exit $process.ExitCode
+          if ($process.ExitCode -ne 0) {
+            $log = Join-Path $env:LOCALAPPDATA 'pWiki/self-test.log'
+            if (Test-Path $log) { Get-Content $log }
+            throw "Card builder self-test failed with exit code $($process.ExitCode)"
+          }
       - name: Check the disk image
         if: runner.os == 'macOS'
         run: |
           mount="$RUNNER_TEMP/pWiki"
           hdiutil attach "$PACKAGE" -mountpoint "$mount" -readonly -nobrowse
           trap 'hdiutil detach "$mount"' EXIT
-          "$mount/pWiki Card Builder.app/Contents/MacOS/pWiki Card Builder" --self-test
+          if ! "$mount/pWiki Card Builder.app/Contents/MacOS/pWiki Card Builder" --self-test; then
+            log="$HOME/Library/Application Support/pWiki/self-test.log"
+            if [[ -f "$log" ]]; then cat "$log"; fi
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: pWiki-card-builder-${{ matrix.file }}

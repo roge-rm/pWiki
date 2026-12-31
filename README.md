@@ -8,15 +8,17 @@ pWiki is an offline Wikipedia reader for Windows CE, Windows Mobile and Palm OS.
 
 ## Quick start
 
-1. Download [pWiki-card-builder.zip](https://github.com/roge-rm/pWiki/releases/latest/download/pWiki-card-builder.zip) on your computer. It includes all four readers.
+1. [Open the desktop test build](KIT.md#open-the-desktop-builder) for your computer. All four readers are included.
 2. [Make a collection](#make-a-collection) with the card builder.
 3. [Set up the device](#set-up-the-device) with the files for your model.
+
+The four-step builder is on the `desktop-builder` branch. The [published 0.8.0 kit](https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip) uses Python and has [its own instructions](https://github.com/roge-rm/pWiki/blob/v0.8.0/KIT.md).
 
 If you already have a collection, get just the reader from [GitHub Releases](https://github.com/roge-rm/pWiki/releases/latest) or the [PDA downloads page](https://hunke.ws/pda/#pwiki).
 
 ## Supported devices
 
-| Device in the builder | Platform and models | Storage | Reader download |
+| Device | Platform and models | Storage | Reader download |
 | --- | --- | --- | --- |
 | HP 360LX | Windows CE 2.0 on SH-3 | CompactFlash | `pWiki-0.8.0-ce-sh3.zip` |
 | Jornada 720/728/820 | Windows CE 2.11 or 3.0 on StrongARM, including Handheld PC 2000 | CompactFlash | `pWiki-0.8.0-hpc-arm.zip` |
@@ -31,23 +33,12 @@ Earlier builds were tested on the physical HP 360LX and in emulation on the Palm
 
 ## Make a collection
 
-Extract `pWiki-card-builder.zip` on your computer. The builder needs Python with Tk and `libzim`. The [kit instructions](KIT.md) cover setup and terminal commands.
+1. In **Device**, choose your handheld. On a Palm, choose a card or internal memory.
+2. In **Capacity**, choose how much space to use. For Palm internal memory, leave room for the reader and other files.
+3. In **Collection**, adjust the topics and choose **Introductions** or **Article sections**. Use **Add title list…** for your own titles or English Wikipedia URLs.
+4. In **Build**, check the download size, choose a **Destination folder** and click **Build card** or **Build PDB**.
 
-1. Click **Choose source…** to pick an English Wikipedia snapshot from Kiwix. The picker shows each snapshot's date and download size. Use **Use local ZIM…** if you already have one.
-2. Choose your **Device** and a **Preset**. Presets range from 2 MB to 1 GB. For **Palm internal**, choose 2, 4 or 6 MB and leave room for the reader and your other files.
-3. Choose **Introductions** or **Article sections** for each topic. **Add title list…** adds your own list of titles or English Wikipedia URLs.
-4. Choose a separate output folder and click **Build card** or **Build PDB**. The builder downloads the ZIM if needed, checks the size and lists any titles it couldn't find.
-
-<img src="doc/screenshots/card-builder-presets.png" alt="The card builder with Palm internal and the 4 MB preset selected for 40 article introductions">
-
-### Picking a source
-
-| Kiwix source | Gives you | Size |
-| --- | --- | --- |
-| `mini` | Introductions | Best of Wikipedia is about 300 MB |
-| `nopic` | Full article sections | All of Wikipedia can be tens of GB |
-
-The ZIM stays on your computer in `cache/zim` inside the builder folder. Click **Refresh Kiwix sources** to check for newer snapshots, or browse the [Kiwix catalogue](https://get.kiwix.org/en/solutions/catalog/).
+The builder remembers your choices. It picks an English Wikipedia snapshot from Kiwix and reuses downloads. To use your own ZIM, click **Choose source…** then **Use local ZIM…**. [Sources and cache folders](KIT.md#choose-a-source)
 
 ## Set up the device
 
@@ -66,7 +57,7 @@ For Windows, the builder puts the matching `pWiki.exe` in the output folder. If 
 
 ### Palm OS
 
-Use HotSync to install `pWiki.prc` in internal memory. In the kit it's in the `palm` folder. The same 68k reader runs on Palm OS 5 ARM devices such as the TX.
+In **Build**, click **Save Palm reader…**. Use HotSync to install `pWiki.prc` in internal memory. The same 68k reader runs on Palm OS 5 ARM devices such as the TX.
 
 - **Palm card**. Copy `Wikipedia.pwk` to the top level of the SD card or Memory Stick. Tap **Open** after swapping cards.
 - **Palm internal**. Install `Wikipedia.pdb` in internal memory using HotSync.
@@ -97,6 +88,10 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 | Ctrl+P | Packs | Packs |
 
 ## Screenshots
+
+| Choose the handheld | Choose the articles |
+| --- | --- |
+| <img src="doc/screenshots/card-builder-device.png" alt="Handheld choices in the desktop builder" width="400"> | <img src="doc/screenshots/card-builder-collection.png" alt="Topics and article detail for a local ZIM" width="400"> |
 
 | HP 360LX title list |
 | --- |
@@ -166,6 +161,8 @@ This makes `/srv/debug/pWiki/palm/pWiki.prc`.
 `make sample` builds `/srv/debug/pWiki/ce/sample.pwk`, which all four readers can open. Copy it to the card, search for `che` and open *Chemical elements*. Its last page ends at Fermium.
 
 ### Card builder kit
+
+For standalone desktop builds, follow [Package the desktop apps](KIT.md#package-the-desktop-apps). The following command makes the Python kit.
 
 Build all three Windows readers and the Palm PRC first, then run the packager.
 

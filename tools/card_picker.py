@@ -364,9 +364,13 @@ class CardPicker:
         self.refresh()
 
     def select_topics(self, selection):
+        modes = set(selection.values())
+        if self.custom:
+            modes.add(self.custom[1])
+        default = "sections" if modes == {"sections"} else "intro"
         for topic_id, (selected, mode, *_) in self.topic_controls.items():
             selected.set(topic_id in selection)
-            mode.set("Article sections" if selection.get(topic_id) == "sections" else "Introductions")
+            mode.set("Article sections" if selection.get(topic_id, default) == "sections" else "Introductions")
 
     def apply_preset(self, _event=None):
         key = PRESET_CHOICES[self.preset.get()]
@@ -377,9 +381,8 @@ class CardPicker:
     def apply_detail(self, _event=None):
         choice = self.detail.get()
         if choice in DETAIL:
-            for selected, mode, *_ in self.topic_controls.values():
-                if selected.get():
-                    mode.set(choice)
+            for _, mode, *_ in self.topic_controls.values():
+                mode.set(choice)
             if self.custom:
                 self.custom = self.custom[0], DETAIL[choice], self.custom[2]
             self.change_selection()
@@ -603,8 +606,9 @@ class CardPicker:
         kinds = set(selected.values())
         if self.custom:
             kinds.add(self.custom[1])
-        self.detail.set(next((label for label, value in DETAIL.items() if kinds == {value}),
-                             "Mixed" if kinds else modes[0]))
+        if not kinds:
+            kinds = {DETAIL[mode.get()] for _, mode, *_ in self.topic_controls.values()}
+        self.detail.set(next((label for label, value in DETAIL.items() if kinds == {value}), "Mixed"))
         self.files.set("   +   ".join(self.builder.filenames))
         self.output_device.set(f"{self.device.get()}   ·   {self.card_capacity.get()}")
         for value in self.values.values():

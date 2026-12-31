@@ -1,8 +1,8 @@
 # pWiki card builder
 
-Choose articles from an English Wikipedia snapshot from Kiwix and put them on a card or in your Palm's internal memory. The ZIP includes the readers for all five choices under **Device**.
+Choose articles from an English Wikipedia snapshot from Kiwix and put them on a card or in your Palm's internal memory. The builder includes the readers for all five device choices.
 
-| Device | Terminal option | Reader in the ZIP |
+| Device | Terminal option | Reader in the Python kit |
 | --- | --- | --- |
 | HP 360LX | `--device hpc-sh3` (default) | `pWiki.exe` |
 | Jornada 720/728/820 | `--device hpc-arm` | `hpcarm/pWiki.exe` |
@@ -10,7 +10,60 @@ Choose articles from an English Wikipedia snapshot from Kiwix and put them on a 
 | Palm card | `--device palm-card` | `palm/pWiki.prc` |
 | Palm internal | `--device palm-internal` | `palm/pWiki.prc` |
 
-## Set up the builder
+## Open the desktop builder
+
+The standalone apps are test builds on the `desktop-builder` branch. They include Python, Tk and `libzim`. The [0.8.0 release](https://github.com/roge-rm/pWiki/releases/tag/v0.8.0) has the earlier Python kit and [separate instructions](https://github.com/roge-rm/pWiki/blob/v0.8.0/KIT.md).
+
+Sign in to GitHub, open a successful [desktop build](https://github.com/roge-rm/pWiki/actions?query=branch%3Adesktop-builder), download the artifact for your computer and extract the ZIP.
+
+| Computer | What to open |
+| --- | --- |
+| Windows x64 | Run `pWiki-card-builder-windows-x86_64.exe`. |
+| Linux x86-64 | In the file permissions, allow `pWiki-card-builder-linux-x86_64.AppImage` to run as a program, then open it. |
+| Mac with Apple silicon | Open `pWiki-card-builder-macos-arm64.dmg` and drag **pWiki Card Builder** to **Applications**. |
+| Mac with Intel | Open `pWiki-card-builder-macos-x86_64.dmg` and drag **pWiki Card Builder** to **Applications**. |
+
+Windows and macOS may warn you or block these test builds. The Windows executable is unsigned. The Mac apps have ad hoc signatures and haven’t been notarised by Apple.
+
+On Linux without FUSE, run this command from the extracted folder.
+
+```sh
+./pWiki-card-builder-linux-x86_64.AppImage --appimage-extract-and-run
+```
+
+## Build a collection
+
+1. In **Device**, choose your handheld and click **Choose capacity**.
+2. In **Capacity**, pick the space available for the files. For Palm internal memory, choose 2, 4 or 6 MB. For a mounted card, **Use destination** checks the free space in the folder you choose in step 4.
+3. In **Collection**, keep the starting topics or change the **Preset**, individual topics and **Article text**. Use **Add title list…** with a UTF-8 file containing one title or English Wikipedia URL per line. Click **Review collection**.
+4. In **Build**, check the source download size and **Destination folder**. Click **Build card** or **Build PDB** for internal Palm memory. The builder checks the size after extracting your selections and reports any titles it couldn't find.
+
+The builder remembers your choices. You can cancel during download or extraction. The previous collection stays in place and completed downloads are saved.
+
+## Choose a source
+
+**Automatic** prefers a suitable English Wikipedia snapshot already on disk. It looks for Best of Wikipedia or All of Wikipedia. For introductions it can use a `mini` snapshot, about 300 MB for Best of Wikipedia. For article sections it picks `nopic`. The complete English snapshot can take tens of GB.
+
+Click **Choose source…** to pick a snapshot by date and size, **Refresh Kiwix sources** to check for a newer edition or **Use local ZIM…** to open a file you already have. [Kiwix catalogue](https://get.kiwix.org/en/solutions/catalog/)
+
+You can reuse verified downloads offline. The desktop builder keeps them in your account.
+
+| System | Default ZIM folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\pWiki\Cache\zim` |
+| Linux | `~/.cache/pWiki/zim` or `$XDG_CACHE_HOME/pWiki/zim` |
+| macOS | `~/Library/Caches/pWiki/zim` |
+
+## Copy the files
+
+- **HP 360LX** or **Jornada 720/728/820**. Copy `Wikipedia.pwk` and `pWiki.exe` from the output folder to the top level of the CompactFlash card. Start the reader from **Storage Card** and tap **Open** to choose the collection.
+- **Windows Mobile**. Copy both output files to the same folder on the device or card. Start `pWiki.exe` to open `Wikipedia.pwk` automatically.
+- **Palm card**. Click **Save Palm reader…** in **Build** and install `pWiki.prc` in internal memory using HotSync. Copy `Wikipedia.pwk` to the top level of the SD card or Memory Stick.
+- **Palm internal**. Click **Save Palm reader…** in **Build** and install `pWiki.prc` and the new `Wikipedia.pdb` in internal memory using HotSync. Leave room for the reader and your other files.
+
+On Palm OS, open **pWiki** from **Applications**. The reader looks on the card first, then in internal memory.
+
+## Run the Python kit
 
 Extract the desktop builder ZIP. Use CPython 3.11 or newer from a version supported by `libzim`. The windowed picker also needs Tk. Run these commands from the extracted folder. [libzim installation and supported platforms](https://pypi.org/project/libzim/#installation)
 
@@ -29,31 +82,9 @@ python3 -m venv .venv
 .venv/bin/python tools/card_picker.py
 ```
 
-## Build a collection
-
-1. Open **Choose source…** and pick an English Wikipedia snapshot by date and download size. Use **Use local ZIM…** if you have one already.
-2. Choose your **Device** and **Preset**. The preset selects topics and sets **Capacity**. For **Palm internal**, start with 2, 4 or 6 MB depending on the free memory on your Palm. The default is 4 MB.
-3. Change the topics or article detail to suit your device. To add your own list, use **Add title list…** with a UTF-8 file containing one title or English Wikipedia URL per line.
-4. Choose an output folder and click **Build card** or **Build PDB** for internal Palm memory. The builder checks the size after extracting your selections and reports any titles it couldn't find in the ZIM.
-
-Kiwix `mini` snapshots have introductions. Use `nopic` for sections. The English Best of Wikipedia with introductions is about 300 MB, and the complete English snapshot can take tens of GB. The builder keeps downloaded sources in `cache/zim` in the extracted folder and reuses them for later builds. Use **Refresh Kiwix sources** to check for a newer snapshot. [Kiwix catalogue](https://get.kiwix.org/en/solutions/catalog/)
-
-You can cancel during download or extraction. The builder finishes the current step before stopping and keeps the previous card files. A completed download stays in the cache.
-
-The preset size is for the output files. **Choose source…** shows the separate ZIM download size. For a different card size, choose **Use destination** in **Capacity** and select the mounted card.
-
-## Copy the files
-
-- **HP 360LX** or **Jornada 720/728/820**. Copy `Wikipedia.pwk` and `pWiki.exe` from the output folder to the top level of the CompactFlash card. Start the reader from **Storage Card** and tap **Open** to choose the collection.
-- **Windows Mobile**. Copy both output files to the same folder on the device or card. Start `pWiki.exe` to open `Wikipedia.pwk` automatically.
-- **Palm card**. Install `palm/pWiki.prc` from the kit in internal memory using HotSync. Copy `Wikipedia.pwk` to the top level of the SD card or Memory Stick.
-- **Palm internal**. Install `palm/pWiki.prc` and the new `Wikipedia.pdb` in internal memory using HotSync. Leave room for the reader and your other files.
-
-On Palm OS, open **pWiki** from **Applications**. The reader looks on the card first, then in internal memory.
-
 ## Terminal picker
 
-Run `tools/zim_card.py` with the same Python environment. Use `--list-sources` for the Kiwix sources and `--list` for the topic IDs. Select a source with `--source` or supply a local file with `--zim`.
+Run `tools/zim_card.py` from the extracted Python kit. It caches downloads in `cache/zim` in the kit. Use `--cache` to share the desktop ZIM folder. Use `--list-sources` for the Kiwix sources and `--list` for the topic IDs. Select a source with `--source` or supply a local file with `--zim`.
 
 ```sh
 .venv/bin/python tools/zim_card.py --list-sources
@@ -62,6 +93,21 @@ Run `tools/zim_card.py` with the same Python environment. Use `--list-sources` f
 ```
 
 Use `--help` for the other options. On Windows, use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.
+
+## Package the desktop apps
+
+The [Desktop card builder workflow](https://github.com/roge-rm/pWiki/blob/desktop-builder/.github/workflows/desktop.yml) runs on pushes to `desktop-builder`. Once the workflow is on the default branch, you can also choose **Actions**, **Desktop card builder**, **Run workflow** and select a branch.
+
+Each runner uses Python 3.13 and the pinned packages in `tools/requirements-desktop.txt`. The packager checks the SHA256 of the 0.8.0 kit, takes only its four readers and uses the code and title lists from the checkout. It runs on the target system. The workflow runs each packaged app with `--self-test` before uploading it.
+
+To build locally, download [the 0.8.0 kit](https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip) to `build/kit.zip`. In a Python environment with Tk, run these commands from the checkout on Windows or macOS.
+
+```sh
+python -m pip install -r tools/requirements-desktop.txt
+python tools/package_desktop.py --kit build/kit.zip
+```
+
+On Linux, use the workflow's pinned `appimagetool` and type 2 runtime and pass `--appimagetool build/appimagetool --runtime-file build/runtime-x86_64` as well. Output goes to `build/desktop`. For another kit, supply its path and trusted digest with `--kit` and `--kit-sha256`.
 
 ## Sources
 
