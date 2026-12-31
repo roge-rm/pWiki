@@ -20,6 +20,47 @@ def snapshot(edition):
 
 @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "Run under Xvfb")
 class PickerTest(unittest.TestCase):
+    def test_new_folder(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(desktop, "SETTINGS", Path(folder) / "builder.json"), \
+                patch.object(CardPicker, "load_sources"), \
+                patch("card_picker.filedialog.askdirectory", return_value="") as browse, \
+                patch("card_picker.simpledialog.askstring", return_value=None) as prompt, \
+                patch("card_picker.messagebox.showerror") as error:
+            window = tk.Tk()
+            window.withdraw()
+            picker = CardPicker(window, None, Path(folder), None)
+            try:
+                picker.go(4)
+                target = Path(folder) / "pWiki-card"
+                picker.destination.set(str(target))
+                picker.output_button.invoke()
+                self.assertEqual(browse.call_args.kwargs["initialdir"], folder)
+                self.assertFalse(browse.call_args.kwargs["mustexist"])
+                picker.folder_button.invoke()
+                self.assertEqual(prompt.call_args.kwargs["initialvalue"], target.name)
+                self.assertFalse(target.exists())
+                self.assertEqual(picker.destination.get(), str(target))
+                browse.return_value = folder
+                picker.output_button.invoke()
+                prompt.return_value = "My articles"
+                picker.folder_button.invoke()
+                target = Path(folder) / "My articles"
+                self.assertTrue(target.is_dir())
+                self.assertEqual(picker.destination.get(), str(target))
+                error.assert_not_called()
+                for name in ("My articles", "..", "../escape", r"..\escape", "C:escape"):
+                    picker.destination.set(folder)
+                    prompt.return_value = name
+                    picker.folder_button.invoke()
+                    error.assert_called_once()
+                    error.reset_mock()
+                    self.assertEqual(picker.destination.get(), folder)
+                picker.set_busy(True)
+                self.assertTrue(picker.folder_button.instate(["disabled"]))
+            finally:
+                picker.close()
+
     def test_restore_article_text(self):
         mini, full = snapshot("mini"), snapshot("nopic")
         with tempfile.TemporaryDirectory() as folder, \

@@ -36,7 +36,9 @@ On Linux without FUSE, run this command from the extracted folder.
 1. In **Device**, choose your handheld and click **Choose capacity**.
 2. In **Capacity**, pick the space available for the files. For Palm internal memory, choose 2, 4 or 6 MB. For a mounted card, **Use destination** checks the free space in the folder you choose in step 4.
 3. In **Collection**, keep the starting topics or change the **Preset**, individual topics and **Article text**. Use **Add title list…** with a UTF-8 file containing one title or English Wikipedia URL per line. Click **Review collection**.
-4. In **Build**, check the source download size and **Destination folder**. Click **Build card** or **Build PDB** for internal Palm memory. The builder checks the size after extracting your selections and reports any titles it couldn't find.
+4. In **Build**, check the source download size and **Destination folder**. Use **Browse…** to choose a folder or card. To create a folder inside it, click **New folder…** and enter a name. The builder selects the new folder automatically.
+
+Click **Build card** or **Build PDB** for internal Palm memory. The builder checks the size after extracting your selections and reports any titles it couldn't find.
 
 The builder remembers your choices. You can cancel during download or extraction. The previous collection stays in place and completed downloads are saved.
 

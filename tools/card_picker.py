@@ -8,7 +8,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
 import tkinter as tk
-from tkinter import filedialog, font, messagebox, ttk
+from tkinter import filedialog, font, messagebox, simpledialog, ttk
 
 import desktop
 from desktop import DEFAULT_CACHE, DEFAULT_OUTPUT
@@ -291,6 +291,8 @@ class CardPicker:
             anchor="w", pady=(14, 5))
         entry = ttk.Frame(output)
         entry.pack(fill="x")
+        self.folder_button = ttk.Button(entry, text="New folder…", command=self.new_folder)
+        self.folder_button.pack(side="right", padx=(8, 0))
         self.output_button = ttk.Button(entry, text="Browse…", command=self.choose_output)
         self.output_button.pack(side="right", padx=(8, 0))
         self.output_entry = ttk.Entry(entry, textvariable=self.destination)
@@ -298,7 +300,7 @@ class CardPicker:
         self.palm_button = ttk.Button(output, text="Save Palm reader…", command=self.export_reader)
         self.progress = ttk.Progressbar(output)
         self.controls = [*self.tabs, self.back_button, *self.source_buttons,
-                         self.output_entry, self.output_button, self.palm_button]
+                         self.output_entry, self.output_button, self.folder_button, self.palm_button]
 
     def export_reader(self):
         path = filedialog.asksaveasfilename(parent=self.window, initialfile="pWiki.prc",
@@ -579,11 +581,45 @@ class CardPicker:
         self.remove_button.pack_forget()
         self.change_selection()
 
+    def output_parent(self):
+        try:
+            folder = Path(self.destination.get().strip() or Path.home()).expanduser().absolute()
+            if folder.is_dir():
+                return folder, ""
+            for parent in folder.parents:
+                if parent.is_dir():
+                    return parent, folder.name if parent == folder.parent else ""
+        except (OSError, RuntimeError, ValueError):
+            pass
+        return Path.home(), ""
+
     def choose_output(self):
-        path = filedialog.askdirectory(parent=self.window, mustexist=True,
+        folder, _ = self.output_parent()
+        path = filedialog.askdirectory(parent=self.window, initialdir=str(folder), mustexist=False,
                                        title="Choose card or output folder")
         if path:
             self.destination.set(path)
+
+    def new_folder(self):
+        parent, initial = self.output_parent()
+        name = simpledialog.askstring("New folder", f"Create a folder in\n{parent}\n\nFolder name",
+                                      initialvalue=initial, parent=self.window)
+        if name is None:
+            return
+        name = name.strip()
+        if name in ("", ".", "..") or any(c in name for c in "/\\:\0"):
+            messagebox.showerror("New folder", "Enter a single folder name.", parent=self.window)
+            return
+        folder = parent / name
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            messagebox.showerror("New folder", f"{name} already exists.", parent=self.window)
+        except OSError as error:
+            messagebox.showerror("Could not create folder", str(error), parent=self.window)
+        else:
+            self.destination.set(str(folder))
+            self.output_entry.xview_moveto(1)
 
     def refresh(self):
         if self.busy:
