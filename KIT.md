@@ -12,9 +12,7 @@ Choose articles from an English Wikipedia snapshot from Kiwix and put them on a 
 
 ## Open the desktop builder
 
-The standalone apps are test builds on the `desktop-builder` branch. They include Python, Tk and `libzim`. The [0.8.0 release](https://github.com/roge-rm/pWiki/releases/tag/v0.8.0) has the earlier Python kit and [separate instructions](https://github.com/roge-rm/pWiki/blob/v0.8.0/KIT.md).
-
-Sign in to GitHub, open a successful [desktop build](https://github.com/roge-rm/pWiki/actions?query=branch%3Adesktop-builder), download the artifact for your computer and extract the ZIP.
+Download the app for your computer from the [latest release](https://github.com/roge-rm/pWiki/releases/latest). It includes Python, Tk and `libzim`.
 
 | Computer | What to open |
 | --- | --- |
@@ -23,9 +21,9 @@ Sign in to GitHub, open a successful [desktop build](https://github.com/roge-rm/
 | Mac with Apple silicon | Open `pWiki-card-builder-macos-arm64.dmg` and drag **pWiki Card Builder** to **Applications**. |
 | Mac with Intel | Open `pWiki-card-builder-macos-x86_64.dmg` and drag **pWiki Card Builder** to **Applications**. |
 
-Windows and macOS may warn you or block these test builds. The Windows executable is unsigned. The Mac apps have ad hoc signatures and haven’t been notarised by Apple.
+Windows and macOS may warn you or block these apps. The Windows executable is unsigned. The Mac apps have ad hoc signatures and haven’t been notarised by Apple.
 
-On Linux without FUSE, run this command from the extracted folder.
+On Linux without FUSE, run this command from the download folder.
 
 ```sh
 ./pWiki-card-builder-linux-x86_64.AppImage --appimage-extract-and-run
@@ -98,11 +96,11 @@ Use `--help` for the other options. On Windows, use `.venv\Scripts\python.exe` i
 
 ## Package the desktop apps
 
-The [Desktop card builder workflow](https://github.com/roge-rm/pWiki/blob/desktop-builder/.github/workflows/desktop.yml) runs on pushes to `desktop-builder`. Once the workflow is on the default branch, you can also choose **Actions**, **Desktop card builder**, **Run workflow** and select a branch.
+The [Desktop card builder workflow](https://github.com/roge-rm/pWiki/blob/main/.github/workflows/desktop.yml) runs on pushes to `desktop-builder`. You can also choose **Actions**, **Desktop card builder**, **Run workflow** and select a branch.
 
-Each runner uses Python 3.13 and the pinned packages in `tools/requirements-desktop.txt`. The packager checks the SHA256 of the 0.8.0 kit, takes only its four readers and uses the code and title lists from the checkout. It runs on the target system. The workflow runs each packaged app with `--self-test` before uploading it.
+Each runner uses Python 3.13 and the pinned packages in `tools/requirements-desktop.txt`. The packager checks the SHA256 of the 0.9.0 kit, takes only its four readers and uses the code and title lists from the checkout. It runs on the target system. The workflow runs each packaged app with `--self-test` before uploading it.
 
-To build locally, download [the 0.8.0 kit](https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip) to `build/kit.zip`. In a Python environment with Tk, run these commands from the checkout on Windows or macOS.
+To build locally, download [the 0.9.0 kit](https://github.com/roge-rm/pWiki/releases/download/v0.9.0/pWiki-card-builder.zip) to `build/kit.zip`. In a Python environment with Tk, run these commands from the checkout on Windows or macOS.
 
 ```sh
 python -m pip install -r tools/requirements-desktop.txt

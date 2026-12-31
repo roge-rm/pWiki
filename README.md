@@ -8,11 +8,9 @@ pWiki is an offline Wikipedia reader for Windows CE, Windows Mobile and Palm OS.
 
 ## Quick start
 
-1. [Open the desktop test build](KIT.md#open-the-desktop-builder) for your computer. All four readers are included.
+1. Download the card builder for [Windows, Linux or macOS](https://github.com/roge-rm/pWiki/releases/latest) and [open it](KIT.md#open-the-desktop-builder). All four readers are included.
 2. [Make a collection](#make-a-collection) with the card builder.
 3. [Set up the device](#set-up-the-device) with the files for your model.
-
-The four-step builder is on the `desktop-builder` branch. The [published 0.8.0 kit](https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip) uses Python and has [its own instructions](https://github.com/roge-rm/pWiki/blob/v0.8.0/KIT.md).
 
 If you already have a collection, get just the reader from [GitHub Releases](https://github.com/roge-rm/pWiki/releases/latest) or the [PDA downloads page](https://hunke.ws/pda/#pwiki).
 
@@ -20,14 +18,14 @@ If you already have a collection, get just the reader from [GitHub Releases](htt
 
 | Device | Platform and models | Storage | Reader download |
 | --- | --- | --- | --- |
-| HP 360LX | Windows CE 2.0 on SH-3 | CompactFlash | `pWiki-0.8.0-ce-sh3.zip` |
-| Jornada 720/728/820 | Windows CE 2.11 or 3.0 on StrongARM, including Handheld PC 2000 | CompactFlash | `pWiki-0.8.0-hpc-arm.zip` |
-| Windows Mobile | Windows Mobile 2003 through 6.5 on ARM touchscreen devices, including Pocket PCs | Card or internal storage | `pWiki-0.8.0-winmobile-arm.zip` |
+| HP 360LX | Windows CE 2.0 on SH-3 | CompactFlash | `pWiki-0.9.0-ce-sh3.zip` |
+| Jornada 720/728/820 | Windows CE 2.11 or 3.0 on StrongARM, including Handheld PC 2000 | CompactFlash | `pWiki-0.9.0-hpc-arm.zip` |
+| Windows Mobile | Windows Mobile 2003 through 6.5 on ARM touchscreen devices, including Pocket PCs | Card or internal storage | `pWiki-0.9.0-winmobile-arm.zip` |
 | Palm internal | Palm OS 3.5 or newer with 68k support, including the Palm IIIxe | Internal memory | `pWiki.prc` |
 | Palm card | Palm OS 3.5 or newer with VFS, including the Palm TX, Palm m125 and AlphaSmart Dana | SD | `pWiki.prc` |
 | Palm card | Sony CLIÉ SL10 and TG50 with VFS | Memory Stick | `pWiki.prc` |
 
-Version 0.8.0 was tested in [Frond](https://github.com/roge-rm/frond) on the HP 360LX, Jornada 720 and 820, Pocket PC 2003 SE, Windows Mobile 5, Windows Mobile 6.5 Professional, Palm IIIxe, Sony CLIÉ TG50, Palm TX and AlphaSmart Dana. The IIIxe and TG50 used collections installed directly in internal memory with Frond. The TX and Dana used SD cards.
+Version 0.9.0 was tested in [Frond](https://github.com/roge-rm/frond) on the HP 360LX, Jornada 720 and 820, Pocket PC 2003 SE, Windows Mobile 5, Windows Mobile 6.5 Professional, Palm IIIxe, Sony CLIÉ TG50, Palm TX and AlphaSmart Dana. The IIIxe and TG50 used collections installed directly in internal memory with Frond. The TX and Dana used SD cards.
 
 Earlier builds were tested on the physical HP 360LX and in emulation on the Palm models with cards. The m125 and Dana used a 32 MiB FAT12 SD card and both CLIÉs used an original 16 MB Memory Stick.
 
@@ -67,8 +65,6 @@ In **Build**, click **Save Palm reader…**. Use HotSync to install `pWiki.prc` 
 Open **pWiki** from **Applications**. It looks on the card first, then in internal memory. If **Applications** shows only the card, choose **All** or **Unfiled** to see the pWiki icon.
 
 ## Read articles
-
-This describes the readers [built from source](#build-from-source). Version 0.8.0 and the desktop test builds have the same features in an older layout with more rows of controls, and don't have the shortcut list or close the Palm TX input area for you.
 
 - Type the start of a title in the search box and tap a match. It's in the top row, labelled **Find** except on Windows Mobile.
 - **Packs** lists the topics in the collection.

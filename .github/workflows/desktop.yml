@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build
-          curl -fLSs --retry 3 https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip -o build/kit.zip
+          curl -fLSs --retry 3 https://github.com/roge-rm/pWiki/releases/download/v0.9.0/pWiki-card-builder.zip -o build/kit.zip
           python -m pip install --only-binary=:all: -r tools/requirements-desktop.txt
           python -c "import tkinter, libzim.reader"
       - name: Check saved choices and the picker

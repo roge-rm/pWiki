@@ -17,7 +17,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "pWiki Card Builder"
-KIT_HASH = "4c5865921f24f07b5c4cb0b4420d5ca89e8bda3b2c0c2aba3ea5a94eda028518"
+KIT_HASH = "e61140d50ca9b4d4f207c382bd90019d8ba80fe587e74e7e7ff7ec320cade617"
 READERS = ("pWiki.exe", "hpcarm/pWiki.exe", "mobile/pWiki.exe", "palm/pWiki.prc")
 DATA = ("packs/topics.json", "packs/vital-1000.txt", "ce/icons/pWiki-32.png")
 RUNTIME_HASH = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
@@ -93,7 +93,7 @@ def dmg(dist, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kit", type=Path, required=True, help="pWiki-card-builder.zip")
-    parser.add_argument("--kit-sha256", default=KIT_HASH, help="defaults to the 0.8.0 kit digest")
+    parser.add_argument("--kit-sha256", default=KIT_HASH, help="defaults to the 0.9.0 kit digest")
     parser.add_argument("--output", type=Path, default=ROOT / "build/desktop")
     parser.add_argument("--appimagetool", default="appimagetool")
     parser.add_argument("--runtime-file", type=Path, help="AppImage 20251108 runtime-x86_64")

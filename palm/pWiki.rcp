@@ -1,6 +1,6 @@
 #include "resources.h"
 
-VERSION ID 1 "0.8.0"
+VERSION ID 1 "0.9.0"
 
 // Let the Dana start pWiki in its full-screen mode.
 HEX "wTap" ID 1000 0x00 0x00 0x00 0x01
