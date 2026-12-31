@@ -2,25 +2,26 @@
 """Choose Wikipedia topics and build a pWiki card from a desktop window."""
 
 import argparse
+import sys
+import traceback
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
-from kiwix_source import list_sources
+import desktop
+from desktop import DEFAULT_CACHE, DEFAULT_OUTPUT
+from card_builder import ROOT
 from zim_card import (
     ZimCardBuilder,
-    DEFAULT_CACHE,
     DEVICES,
-    DEFAULT_OUTPUT,
     PRESETS,
     available_space,
     format_size,
 )
 
 
-ROOT = Path(__file__).resolve().parents[1]
 PAPER = "#f1f3ef"
 WHITE = "#ffffff"
 INK = "#1b2d31"
@@ -44,44 +45,90 @@ class CardPicker:
         self.window = window
         self.cache = cache
         self.executable = executable
-        self.builder = None
-        self.sources = ()
-        self.source = None
-        self.plan = None
-        self.custom = None
-        self.busy = None
+        self.sources = desktop.cached_sources(cache)
+        self.loading = self.confirming = False
+        self.catalogue_error = ""
+        self.plan = self.custom = self.busy = None
         self.events = Queue()
         self.cancelled = Event()
         self.installing = Event()
         self.topic_controls = {}
-        self.device = tk.StringVar(value=DEVICES["hpc-sh3"])
-        self.preset = tk.StringVar(value="128 MB")
-        self.card_capacity = tk.StringVar(value="128 MB")
-        self.destination = tk.StringVar(value=str(DEFAULT_OUTPUT))
-        self.snapshot = tk.StringVar(value="Choose a Wikipedia source")
+        saved = desktop.load_settings()
+        device = saved.get("device")
+        if device not in DEVICES:
+            device = "hpc-sh3"
+        self.builder = ZimCardBuilder(cache=cache, executable=executable, device=device)
+        self.device = tk.StringVar(value=DEVICES[device])
+        capacity = saved.get("capacity")
+        self.card_capacity = tk.StringVar(value=PRESETS[capacity][0] if capacity in PRESETS
+                                          else "Use destination" if capacity == "auto"
+                                          else self.default_size())
+        self.preset = tk.StringVar(value=self.default_size())
+        self.destination = tk.StringVar(value=saved.get("destination") or str(DEFAULT_OUTPUT))
         self.status = tk.StringVar()
         self.custom_summary = tk.StringVar()
-        self.values = {name: tk.StringVar(value="—") for name in
+        self.snapshot = tk.StringVar()
+        self.values = {name: tk.StringVar() for name in
                        ("Titles selected", "Source download", "Output size", "Free on destination")}
+        self.source_name = saved.get("source") or "auto"
+        if archive is None and saved.get("archive"):
+            archive = Path(saved["archive"])
+        self.builder.archive = archive
+        if archive:
+            self.source_name = "auto"
+        custom = saved.get("custom")
+        if (isinstance(custom, list) and len(custom) == 3 and all(isinstance(s, str) for s in custom)
+                and custom[1] in DETAIL.values()):
+            self.custom = custom[0], custom[1], Path(custom[2])
 
         window.title("pWiki Card Builder")
-        window.geometry("960x710")
-        window.minsize(810, 560)
+        window.geometry("860x670")
+        window.minsize(750, 570)
         window.configure(background=PAPER)
         window.protocol("WM_DELETE_WINDOW", self.close)
-        icon_path = ROOT / "ce" / "icons" / "pWiki-32.png"
+        icon_path = ROOT / "ce/icons/pWiki-32.png"
         if icon_path.is_file():
             self.icon = tk.PhotoImage(file=str(icon_path))
             window.iconphoto(True, self.icon)
 
         self.set_styles()
         self.make_window()
-        self.destination.trace_add("write", lambda *_: self.refresh())
-        if archive is None:
-            self.load_sources()
+        self.populate_topics()
+        self.step = 1
+        key = saved.get("preset")
+        selected = saved.get("selections")
+        if key == "custom" and isinstance(selected, dict):
+            self.preset.set("Custom")
+            self.select_topics(selected)
         else:
-            self.load_source(archive=archive)
+            size = PRESETS[key][0] if key in PRESETS else self.starting_size()
+            self.preset.set(size)
+            self.apply_preset()
+        if self.custom:
+            self.custom_summary.set(self.custom[0])
+            self.custom_button.configure(text="Change title list…")
+            self.remove_button.pack(side="right")
+        self.destination.trace_add("write", lambda *_: self.refresh())
+        self.go(1)
+        if not archive:
+            self.load_sources()
         self.poll_id = window.after(70, self.poll)
+
+    def selections(self):
+        return {key: DETAIL[mode.get()] for key, (included, mode, *_) in self.topic_controls.items()
+                if included.get()}
+
+    def remember(self):
+        settings = dict(device=self.builder.device, capacity=CAPACITY[self.card_capacity.get()] or "auto",
+                        preset=PRESET_CHOICES[self.preset.get()] or "custom",
+                        selections=self.selections(), destination=self.destination.get().strip(),
+                        source=self.source_name,
+                        archive=str(self.builder.archive) if self.builder.archive else None,
+                        custom=[str(value) for value in self.custom] if self.custom else None)
+        try:
+            desktop.save_settings(settings)
+        except OSError as error:
+            messagebox.showwarning("Could not save settings", str(error), parent=self.window)
 
     def set_styles(self):
         style = ttk.Style(self.window)
@@ -92,12 +139,10 @@ class CardPicker:
         style.configure(".", font=base, foreground=INK)
         style.configure("TFrame", background=PAPER)
         style.configure("TLabel", background=PAPER, foreground=INK)
-        style.configure("TButton", padding=(12, 7))
-        style.configure("TRadiobutton", background=PAPER, foreground=INK, padding=(6, 5))
+        style.configure("TButton", padding=(12, 7), relief="flat", background="#dee8e5")
         style.configure("Header.TFrame", background=TOP)
         style.configure("Title.TLabel", background=TOP, foreground="white",
                         font=(family, body + 10, "bold"))
-        style.configure("Snapshot.TLabel", background=TOP, foreground="#d4e7e1")
         style.configure("Section.TLabel", font=(family, body + 2, "bold"))
         style.configure("Muted.TLabel", foreground=MUTED)
         style.configure("Error.TLabel", foreground=ERROR)
@@ -114,44 +159,93 @@ class CardPicker:
                   foreground=[("disabled", MUTED)])
         style.configure("Horizontal.TProgressbar", background=ACCENT)
 
+        style.configure("Choice.TRadiobutton", background=WHITE, foreground=INK,
+                        padding=(16, 14), font=(family, body + 1, "bold"))
+        style.map("Choice.TRadiobutton", background=[("selected", "#c7e8df"), ("active", "#e3f1ed")])
+        style.configure("Step.TButton", font=(family, body, "bold"), background=TOP,
+                        foreground="#c6e3dc", borderwidth=0, relief="flat", padding=(4, 12))
+        style.map("Step.TButton", background=[("selected", ACCENT), ("active", ACCENT)],
+                  foreground=[("selected", WHITE)])
+        style.configure("Heading.TLabel", font=(family, body + 8, "bold"))
+
     def make_window(self):
-        header = ttk.Frame(self.window, style="Header.TFrame", padding=(24, 16))
-        header.pack(fill="x")
-        header.columnconfigure(0, weight=1)
-        ttk.Label(header, text="pWiki Card Builder", style="Title.TLabel").grid(sticky="w")
-        ttk.Label(header, textvariable=self.snapshot, style="Snapshot.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(3, 0))
-        self.source_button = ttk.Button(header, text="Choose source…", command=self.choose_source)
-        self.source_button.grid(row=0, column=1, rowspan=2, sticky="e")
+        bar = ttk.Frame(self.window, style="Header.TFrame", padding=(22, 10))
+        bar.pack(fill="x")
+        ttk.Label(bar, text="pWiki", style="Title.TLabel").pack(side="left", padx=(0, 24))
+        self.tabs = []
+        for number, name in enumerate(("Device", "Capacity", "Collection", "Build"), 1):
+            tab = ttk.Button(bar, text=f"{number}   {name}", style="Step.TButton",
+                             command=lambda n=number: self.go(n))
+            tab.pack(side="left", fill="x", expand=True)
+            self.tabs.append(tab)
+        body = ttk.Frame(self.window, padding=(30, 18, 30, 16))
+        body.pack(fill="both", expand=True)
+        self.heading = ttk.Label(body, style="Heading.TLabel")
+        self.heading.pack(fill="x", pady=(0, 14))
 
-        content = ttk.Frame(self.window, padding=(24, 16, 24, 14))
-        content.pack(fill="both", expand=True)
-        content.columnconfigure(0, weight=1)
-        content.rowconfigure(1, weight=1)
+        nav = ttk.Frame(body)
+        nav.pack(side="bottom", fill="x", pady=(0, 0))
+        self.back_button = ttk.Button(nav, text="Back", command=lambda: self.go(self.step - 1))
+        self.back_button.grid(row=0, column=0)
+        nav.columnconfigure(1, weight=1)
+        self.status_label = ttk.Label(nav, textvariable=self.status, style="Muted.TLabel",
+                                      width=1, wraplength=425)
+        self.status_label.grid(row=0, column=1, sticky="ew", padx=16)
+        self.next_button = ttk.Button(nav, style="Primary.TButton", command=lambda: self.go(self.step + 1))
+        self.build_button = ttk.Button(nav, style="Primary.TButton", command=self.build)
+        self.cancel_button = ttk.Button(nav, text="Cancel", command=self.cancel)
+        for button in (self.next_button, self.build_button, self.cancel_button):
+            button.grid(row=0, column=2)
+            button.grid_remove()
+        ttk.Separator(body).pack(side="bottom", fill="x", pady=14)
+        self.pages = [ttk.Frame(body) for _ in self.tabs]
+        devices, sizes, topics, output = self.pages
+        for key, name in DEVICES.items():
+            title = {"hpc-sh3": "HP 360LX", "hpc-arm": "HP Jornada 720, 728 or 820",
+                     "winmobile-arm": "Pocket PC or Windows Mobile",
+                     "palm-card": "Palm OS   ·   SD card or Memory Stick",
+                     "palm-internal": "Palm OS   ·   Internal memory (HotSync)"}[key]
+            ttk.Radiobutton(devices, style="Choice.TRadiobutton", text=title, variable=self.device,
+                            value=name, command=self.change_device).pack(fill="x", pady=(0, 7))
+        self.capacity_buttons = []
+        for label in CAPACITY:
+            choice = ttk.Radiobutton(sizes, style="Choice.TRadiobutton", text=label,
+                                     variable=self.card_capacity, value=label,
+                                     command=self.change_capacity)
+            self.capacity_buttons.append(choice)
+        for column in range(3):
+            sizes.columnconfigure(column, weight=1, uniform="choices")
+        self.size_device = ttk.Label(sizes, style="Section.TLabel")
+        self.size_device.grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 14))
 
-        presets = ttk.Frame(content)
-        presets.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
-        ttk.Label(presets, text="Device").pack(side="left", padx=(0, 8))
-        self.device_control = ttk.Combobox(presets, textvariable=self.device, width=21,
-                                           values=tuple(DEVICE_IDS), state="readonly")
-        self.device_control.pack(side="left")
-        self.device_control.bind("<<ComboboxSelected>>", self.change_device)
-        ttk.Label(presets, text="Preset").pack(side="left", padx=(16, 8))
-        self.preset_control = ttk.Combobox(presets, textvariable=self.preset, width=9,
-                                           values=tuple(PRESET_CHOICES), state="readonly")
-        self.preset_control.pack(side="left")
+        self.source_buttons = []
+        for page in (topics, output):
+            strip = ttk.Frame(page)
+            strip.pack(fill="x", pady=(0, 10))
+            button = ttk.Button(strip, text="Choose source…", command=self.choose_source)
+            button.pack(side="right")
+            self.source_buttons.append(button)
+            ttk.Label(strip, textvariable=self.snapshot, style="Muted.TLabel", width=1).pack(
+                side="left", expand=True, fill="x")
+        options = ttk.Frame(topics)
+        options.pack(fill="x", pady=(0, 10))
+        ttk.Label(options, text="Preset").pack(side="left")
+        self.preset_control = ttk.Combobox(options, values=tuple(PRESET_CHOICES), width=13,
+                                           textvariable=self.preset, state="readonly")
+        self.preset_control.pack(side="left", padx=8)
         self.preset_control.bind("<<ComboboxSelected>>", self.apply_preset)
-        self.capacity_control = ttk.Combobox(presets, textvariable=self.card_capacity,
-                                             width=14, values=tuple(CAPACITY), state="readonly")
-        self.capacity_control.pack(side="right")
-        self.capacity_control.bind("<<ComboboxSelected>>", lambda _: self.refresh())
-        ttk.Label(presets, text="Capacity").pack(side="right", padx=(0, 8))
-
-        packs = ttk.Frame(content)
-        packs.grid(row=1, column=0, sticky="nsew", padx=(0, 16))
+        self.detail = tk.StringVar()
+        self.detail_control = ttk.Combobox(options, textvariable=self.detail, width=17, state="readonly")
+        self.detail_control.pack(side="right")
+        self.detail_control.bind("<<ComboboxSelected>>", self.apply_detail)
+        ttk.Label(options, text="Article text").pack(side="right", padx=8)
+        ttk.Label(options, textvariable=self.values["Titles selected"], style="Section.TLabel").pack(
+            side="left", padx=(8, 4))
+        ttk.Label(options, text="titles").pack(side="left")
+        packs = ttk.Frame(topics)
+        packs.pack(fill="both", expand=True)
         packs.columnconfigure(0, weight=1)
         packs.rowconfigure(1, weight=1)
-        ttk.Label(packs, text="Topics", style="Section.TLabel").grid(sticky="w")
         listing = ttk.Frame(packs, style="Panel.TFrame")
         listing.grid(row=1, column=0, sticky="nsew", pady=(8, 0))
         listing.columnconfigure(0, weight=1)
@@ -181,38 +275,118 @@ class CardPicker:
         ttk.Label(custom, textvariable=self.custom_summary, style="Muted.TLabel").pack(
             side="left", padx=10, fill="x", expand=True)
 
-        summary = ttk.Frame(content, style="Panel.TFrame", padding=(18, 14))
-        summary.grid(row=1, column=1, sticky="nsew")
-        for row, (name, value) in enumerate(self.values.items()):
-            ttk.Label(summary, text=name, style="PanelMuted.TLabel").grid(
-                row=2 * row, column=0, sticky="w", pady=(8 if row else 0, 0))
-            ttk.Label(summary, textvariable=value, style="Value.TLabel", width=13).grid(
-                row=2 * row + 1, column=0, sticky="ew")
+        summary = ttk.Frame(output, style="Panel.TFrame", padding=16)
+        summary.pack(fill="x")
+        self.files = tk.StringVar()
+        ttk.Label(summary, textvariable=self.files, style="Value.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        self.output_device = tk.StringVar()
+        ttk.Label(summary, textvariable=self.output_device, style="Panel.TLabel").grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        for i, (label, value) in enumerate(self.values.items()):
+            ttk.Label(summary, text=label, style="PanelMuted.TLabel").grid(row=i + 2, column=0, sticky="w")
+            ttk.Label(summary, textvariable=value, style="Panel.TLabel").grid(row=i + 2, column=1, sticky="e")
+        summary.columnconfigure(1, weight=1)
+        ttk.Label(output, text="Destination folder", style="Section.TLabel").pack(
+            anchor="w", pady=(14, 5))
+        entry = ttk.Frame(output)
+        entry.pack(fill="x")
+        self.output_button = ttk.Button(entry, text="Browse…", command=self.choose_output)
+        self.output_button.pack(side="right", padx=(8, 0))
+        self.output_entry = ttk.Entry(entry, textvariable=self.destination)
+        self.output_entry.pack(side="left", expand=True, fill="x", ipady=4)
+        self.palm_button = ttk.Button(output, text="Save Palm reader…", command=self.export_reader)
+        self.progress = ttk.Progressbar(output)
+        self.controls = [*self.tabs, self.back_button, *self.source_buttons,
+                         self.output_entry, self.output_button, self.palm_button]
 
-        output = ttk.Frame(content)
-        output.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
-        output.columnconfigure(0, weight=1)
-        ttk.Label(output, text="Destination", style="Section.TLabel").grid(sticky="w")
-        self.output_entry = ttk.Entry(output, textvariable=self.destination)
-        self.output_entry.grid(row=1, column=0, sticky="ew", pady=(5, 0), ipady=3)
-        self.output_button = ttk.Button(output, text="Browse…", command=self.choose_output)
-        self.output_button.grid(row=1, column=1, sticky="e", padx=(8, 0), pady=(5, 0))
-        self.build_button = ttk.Button(output, text="Build card", style="Primary.TButton",
-                                       command=self.build)
-        self.build_button.grid(row=1, column=2, sticky="e", padx=(8, 0), pady=(5, 0))
-        self.cancel_button = ttk.Button(output, text="Cancel", command=self.cancel)
-        self.cancel_button.grid(row=1, column=2, sticky="ew", padx=(8, 0), pady=(5, 0))
-        self.cancel_button.grid_remove()
-        self.progress = ttk.Progressbar(output, mode="determinate", length=120)
-        self.progress.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(10, 0))
-        self.progress.grid_remove()
-        self.status_label = ttk.Label(output, textvariable=self.status, style="Muted.TLabel")
-        self.status_label.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0))
-        self.status_label.bind("<Configure>", lambda event: self.status_label.configure(
-            wraplength=max(1, event.width - 8)))
-        self.controls = [self.source_button, self.custom_button, self.remove_button,
-                         self.device_control, self.preset_control, self.capacity_control,
-                         self.output_entry, self.output_button]
+    def export_reader(self):
+        path = filedialog.asksaveasfilename(parent=self.window, initialfile="pWiki.prc",
+                                            defaultextension=".prc", title="Save Palm reader")
+        if path:
+            try:
+                desktop.export_palm_reader(Path(path))
+            except (OSError, ValueError) as error:
+                messagebox.showerror("Could not save reader", str(error), parent=self.window)
+            else:
+                self.show_status(f"Saved {Path(path).name} for HotSync.")
+
+    def go(self, step):
+        if self.busy or not 1 <= step <= 4:
+            return
+        self.step = step
+        for index, (tab, page) in enumerate(zip(self.tabs, self.pages), 1):
+            tab.state(["selected" if index == step else "!selected"])
+            page.pack_forget()
+        self.pages[step - 1].pack(fill="both", expand=True)
+        self.heading.configure(text=("Choose your handheld",
+                                     "How much space can you use?",
+                                     "Choose articles", "Build your collection")[step - 1])
+        self.back_button.state(["disabled" if step == 1 else "!disabled"])
+        self.next_button.grid_remove()
+        self.build_button.grid_remove()
+        if step < 4:
+            self.next_button.configure(text=("Choose capacity", "Choose articles", "Review collection")[step - 1])
+            self.next_button.grid()
+        else:
+            self.build_button.grid()
+        self.size_device.configure(text=self.device.get())
+        internal = self.builder.device == "palm-internal"
+        for i, button in enumerate(self.capacity_buttons):
+            button.grid_forget()
+            if not internal or i < 3:
+                button.grid(row=i // 3 + 1, column=i % 3, sticky="ew", padx=4, pady=5)
+        self.build_button.configure(text="Build PDB" if internal else "Build card")
+        if self.builder.device.startswith("palm"):
+            self.palm_button.pack(anchor="w", pady=(10, 0))
+        else:
+            self.palm_button.pack_forget()
+        self.refresh()
+
+    def default_size(self):
+        return "4 MB" if self.builder.device == "palm-internal" else "128 MB"
+
+    def starting_size(self):
+        return self.card_capacity.get() if self.card_capacity.get() in SIZES else self.default_size()
+
+    def change_device(self):
+        previous = self.builder.device
+        self.builder.device = DEVICE_IDS[self.device.get()]
+        if previous != self.builder.device and "palm-internal" in (previous, self.builder.device):
+            self.card_capacity.set(self.default_size())
+            self.change_capacity()
+        self.refresh()
+
+    def change_capacity(self):
+        if self.preset.get() != "Custom":
+            self.preset.set(self.starting_size())
+            self.apply_preset()
+        self.refresh()
+
+    def select_topics(self, selection):
+        for topic_id, (selected, mode, *_) in self.topic_controls.items():
+            selected.set(topic_id in selection)
+            mode.set("Article sections" if selection.get(topic_id) == "sections" else "Introductions")
+
+    def apply_preset(self, _event=None):
+        key = PRESET_CHOICES[self.preset.get()]
+        if key:
+            self.select_topics(self.builder.preset(key))
+        self.refresh()
+
+    def apply_detail(self, _event=None):
+        choice = self.detail.get()
+        if choice in DETAIL:
+            for selected, mode, *_ in self.topic_controls.values():
+                if selected.get():
+                    mode.set(choice)
+            if self.custom:
+                self.custom = self.custom[0], DETAIL[choice], self.custom[2]
+            self.change_selection()
+
+    def change_selection(self, _event=None):
+        self.preset.set("Custom")
+        self.refresh()
 
     def populate_topics(self):
         saved = {key: (included.get(), mode.get())
@@ -244,7 +418,7 @@ class CardPicker:
         self.canvas.yview_moveto(0)
 
     def article_modes(self):
-        if self.builder.introductions_only:
+        if self.builder.introductions_only and (self.builder.archive or self.source_name != "auto"):
             return ("Introductions",)
         return tuple(DETAIL)
 
@@ -253,63 +427,19 @@ class CardPicker:
         self.canvas.yview_scroll(direction, "units")
         return "break"
 
-    def change_device(self, _event=None):
-        device = DEVICE_IDS[self.device.get()]
-        if self.builder:
-            self.builder.device = device
-        internal = device == "palm-internal"
-        self.build_button.configure(text="Build PDB" if internal else "Build card")
-        if internal:
-            self.card_capacity.set("4 MB")
-            if self.preset.get() != "Custom":
-                self.preset.set("4 MB")
-                self.apply_preset()
-                return
-        self.refresh()
-
-    def apply_preset(self, _event=None):
-        key = PRESET_CHOICES[self.preset.get()]
-        if self.builder is not None and key is not None:
-            try:
-                selection = self.builder.preset(key)
-            except ValueError as error:
-                self.preset.set("Custom")
-                self.refresh()
-                self.show_status(str(error), error=True)
-                return
-            self.card_capacity.set(self.preset.get())
-            modes = self.article_modes()
-            for topic_id, (selected, mode, *_controls) in self.topic_controls.items():
-                selected.set(topic_id in selection)
-                mode.set("Introductions" if selection.get(topic_id) == "intro" or len(modes) == 1
-                         else "Article sections")
-        self.refresh()
-
-    def change_selection(self, _event=None):
-        self.preset.set("Custom")
-        self.refresh()
-
     def choose_source(self):
         dialog, form = self.open_dialog("Choose Wikipedia source")
-        row = 0
-        if self.sources:
-            ttk.Label(form, text="English Wikipedia from Kiwix").grid(sticky="w", pady=(0, 6))
-            labels = [f"{source.label}  ·  {source.date}  ·  {display_size(source.size)}"
-                      for source in self.sources]
-            archives = ttk.Combobox(form, values=labels, width=max(46, min(80, max(map(len, labels)))),
-                                    state="readonly")
-            index = self.sources.index(self.source) if self.source in self.sources else 0
-            archives.current(index)
-            archives.grid(row=1, column=0, columnspan=3, sticky="ew")
-            row = 2
+        choices = tuple(self.sources)
+        labels = ["Automatic"] + [f"{s.label}  ·  {s.date}  ·  {display_size(s.size)}" for s in choices]
+        archives = ttk.Combobox(form, values=labels, width=62, state="readonly")
+        archives.current(next((i for i, s in enumerate(choices, 1) if s.filename == self.source_name), 0))
+        ttk.Label(form, text="English Wikipedia from Kiwix").grid(sticky="w", pady=(0, 6))
+        archives.grid(row=1, column=0, columnspan=3, sticky="ew")
 
-            def accept():
-                source = self.sources[archives.current()]
-                dialog.destroy()
-                self.load_source(source=source)
-
-            ttk.Button(form, text="Use selected source", style="Primary.TButton",
-                       command=accept).grid(row=row, column=2, sticky="e", pady=(12, 0))
+        def accept():
+            index = archives.current()
+            dialog.destroy()
+            self.load_source(source=choices[index - 1] if index else None)
 
         def browse():
             archive = filedialog.askopenfilename(parent=dialog, title="Choose a Wikipedia ZIM",
@@ -323,9 +453,62 @@ class CardPicker:
             self.load_sources(reopen=True)
 
         ttk.Button(form, text="Use local ZIM…", command=browse).grid(
-            row=row, column=0, sticky="w", pady=(12, 0))
-        ttk.Button(form, text="Refresh Kiwix sources", command=reload).grid(
-            row=row, column=1, sticky="w", padx=8, pady=(12, 0))
+            row=2, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(form, text="Refresh Kiwix sources", command=reload,
+                   state="disabled" if self.loading else "normal").grid(
+            row=2, column=1, sticky="w", padx=8, pady=(12, 0))
+        ttk.Button(form, text="Use selected source", style="Primary.TButton",
+                   command=accept).grid(row=2, column=2, sticky="e", pady=(12, 0))
+
+    def load_source(self, archive=None, source=None):
+        if self.builder.introductions_only and self.preset.get() != "Custom":
+            self.select_topics(self.builder.preset(SIZES[self.preset.get()]))
+        self.builder.archive = archive
+        self.source_name = source.filename if source else "auto"
+        if source and source not in self.sources:
+            self.sources += (source,)
+        if archive is None and not self.sources:
+            self.load_sources()
+        self.refresh()
+
+    def load_sources(self, reopen=False):
+        if self.loading:
+            return
+        self.loading = True
+        self.catalogue_error = ""
+        self.refresh()
+
+        def worker():
+            try:
+                sources = desktop.sources(self.cache)
+            except Exception as error:
+                self.events.put(("catalogue", ((), str(error), False)))
+            else:
+                self.events.put(("catalogue", (sources, "", reopen)))
+
+        Thread(target=worker, daemon=True).start()
+
+    def update_source(self):
+        if self.builder.archive:
+            self.builder.source = None
+            self.snapshot.set(self.builder.archive.name)
+        else:
+            if self.source_name == "auto":
+                sections = "sections" in self.selections().values() or bool(
+                    self.custom and self.custom[1] == "sections")
+                source = desktop.recommend(self.sources, sections, self.cache)
+            else:
+                source = next((s for s in self.sources if s.filename == self.source_name), None)
+            self.builder.source = source
+            if source:
+                prefix = "Automatic   ·   " if self.source_name == "auto" else ""
+                self.snapshot.set(f"{prefix}{source.label}   ·   {source.date}")
+            elif self.loading:
+                self.snapshot.set("Checking Kiwix sources…")
+            elif self.catalogue_error:
+                self.snapshot.set("Kiwix unavailable. Choose a local ZIM.")
+            else:
+                self.snapshot.set("No matching source. Choose another snapshot or a local ZIM.")
 
     def open_dialog(self, title):
         dialog = tk.Toplevel(self.window)
@@ -400,36 +583,57 @@ class CardPicker:
             self.destination.set(path)
 
     def refresh(self):
+        if self.busy:
+            return
         self.plan = None
         self.build_button.state(["disabled"])
+        self.show_status("")
+        self.update_source()
+        modes = self.article_modes()
+        for included, mode, _, detail in self.topic_controls.values():
+            detail.configure(values=modes)
+            detail.state(["!disabled"] if included.get() and len(modes) > 1 else ["disabled"])
+            if len(modes) == 1:
+                mode.set(modes[0])
+        if self.custom and len(modes) == 1:
+            self.custom = self.custom[0], "intro", self.custom[2]
+        self.detail_control.configure(values=modes)
+        self.detail_control.state(["!disabled"] if len(modes) > 1 else ["disabled"])
+        selected = self.selections()
+        kinds = set(selected.values())
+        if self.custom:
+            kinds.add(self.custom[1])
+        self.detail.set(next((label for label, value in DETAIL.items() if kinds == {value}),
+                             "Mixed" if kinds else modes[0]))
+        self.files.set("   +   ".join(self.builder.filenames))
+        self.output_device.set(f"{self.device.get()}   ·   {self.card_capacity.get()}")
         for value in self.values.values():
             value.set("—")
-        if self.builder is None or self.busy is not None:
+        if self.step < 3:
             return
         try:
-            selected = {}
-            for topic_id, (included, mode, _check, detail) in self.topic_controls.items():
-                detail.state(["!disabled"] if included.get() else ["disabled"])
-                if included.get():
-                    selected[topic_id] = DETAIL[mode.get()]
-
-            self.values["Source download"].set(display_size(self.builder.download_size))
-            destination = self.destination.get().strip()
-            if destination:
-                self.values["Free on destination"].set(
-                    display_size(available_space(Path(destination).expanduser())))
-            if not selected and self.custom is None:
-                self.show_status("Choose at least one topic or title list.")
-                return
+            self.values["Titles selected"].set("0")
             plan = self.builder.plan(selected, custom=self.custom)
             self.values["Titles selected"].set(f"{plan.article_count:,}")
+            if not (self.builder.archive or self.builder.source):
+                self.show_status(self.snapshot.get(), error=not self.loading)
+                return
+            if self.builder.archive and not self.builder.archive.is_file():
+                raise ValueError("Local ZIM missing. Choose another source.")
+            download = self.builder.download_size
+            self.values["Source download"].set(display_size(download) if download else "Already on disk")
+            if self.step == 3:
+                if download:
+                    self.show_status(f"Kiwix download   ·   {display_size(download)}")
+                return
+            destination = self.destination.get().strip()
             if not destination:
-                self.show_status("Choose a destination folder.")
-            else:
-                self.builder.check_reader(Path(destination).expanduser())
-                self.plan = plan
-                self.show_status("")
-                self.build_button.state(["!disabled"])
+                raise ValueError("Choose a destination folder.")
+            folder = Path(destination).expanduser()
+            self.values["Free on destination"].set(display_size(available_space(folder)))
+            self.builder.check_reader(folder)
+            self.plan = plan
+            self.build_button.state(["!disabled"])
         except (OSError, RuntimeError, ValueError) as error:
             self.show_status(str(error), error=True)
 
@@ -447,6 +651,16 @@ class CardPicker:
         self.refresh()
         if self.plan is None:
             return
+        # A confirmation dialog can run Tk callbacks while the catalogue is loading.
+        self.confirming = True
+        try:
+            self.confirm_build()
+        finally:
+            self.confirming = False
+            if not self.busy:
+                self.refresh()
+
+    def confirm_build(self):
         plan = self.plan
         destination = Path(self.destination.get().strip()).expanduser()
         replace = any((destination / name).exists() for name in self.builder.filenames)
@@ -461,6 +675,7 @@ class CardPicker:
                 parent=self.window, default="no"):
             return
         capacity = self.capacity()
+        self.remember()
         self.start("build", "Preparing card…", lambda report: self.builder.build(
             plan, destination, progress=report, capacity=capacity, replace=replace),
             context=destination)
@@ -472,14 +687,6 @@ class CardPicker:
         self.cancel_button.state(["disabled"])
         self.show_status("Cancelling…")
 
-    def load_sources(self, reopen=False):
-        self.start("sources", "Checking Kiwix for current sources…",
-                   lambda _report: list_sources(), context=reopen)
-
-    def load_source(self, archive=None, source=None):
-        self.start("source", "Opening Wikipedia source…", lambda _report: ZimCardBuilder(
-            archive, self.cache, self.executable, source=source), context=(archive, source))
-
     def start(self, task, status, work, context=None):
         self.busy = task
         self.cancelled.clear()
@@ -489,7 +696,7 @@ class CardPicker:
             self.cancel_button.state(["!disabled"])
             self.cancel_button.grid()
         self.show_status(status)
-        self.progress.grid()
+        self.progress.pack(fill="x", pady=8)
         self.progress.configure(mode="indeterminate")
         self.progress.start(12)
         self.set_busy(True)
@@ -514,13 +721,7 @@ class CardPicker:
     def set_busy(self, busy):
         for control in self.controls:
             control.state(["disabled"] if busy else ["!disabled"])
-        for _selected, _mode, check, detail in self.topic_controls.values():
-            check.state(["disabled"] if busy else ["!disabled"])
-            detail.state(["disabled"] if busy else ["!disabled"])
         self.build_button.state(["disabled"])
-        if not busy and self.builder is None:
-            self.custom_button.state(["disabled"])
-            self.preset_control.state(["disabled"])
 
     def show_progress(self, message, completed, total):
         self.show_status(message)
@@ -536,7 +737,17 @@ class CardPicker:
         try:
             while True:
                 event, payload = self.events.get_nowait()
-                if event == "progress":
+                if event == "catalogue":
+                    sources, self.catalogue_error, reopen = payload
+                    self.loading = False
+                    if sources:
+                        self.sources = sources
+                    if self.confirming:
+                        continue
+                    self.refresh()
+                    if reopen and not self.busy and self.window.grab_current() is None:
+                        self.choose_source()
+                elif event == "progress":
                     if self.installing.is_set():
                         self.cancel_button.state(["disabled"])
                     if not self.cancelled.is_set():
@@ -546,11 +757,9 @@ class CardPicker:
                     self.cancel_button.grid_remove()
                     self.build_button.grid()
                     self.progress.stop()
-                    self.progress.grid_remove()
+                    self.progress.pack_forget()
                     self.set_busy(False)
                     if event == "error":
-                        if self.builder is None:
-                            self.snapshot.set("Choose a Wikipedia source")
                         self.refresh()
                         self.show_status(payload, error=not self.cancelled.is_set())
                     else:
@@ -560,44 +769,7 @@ class CardPicker:
         self.poll_id = self.window.after(70, self.poll)
 
     def finish(self, task, context, result):
-        if task == "sources":
-            self.sources = tuple(result)
-            if context:
-                self.refresh()
-                self.choose_source()
-            else:
-                default = next((source for prefix in ("wikipedia_en_top_mini_",
-                                                      "wikipedia_en_top_nopic_",
-                                                      "wikipedia_en_all_mini_",
-                                                      "wikipedia_en_all_nopic_")
-                                for source in self.sources if source.filename.startswith(prefix)), None)
-                if default is None:
-                    self.show_status("Choose a Wikipedia source.")
-                    self.choose_source()
-                else:
-                    self.load_source(source=default)
-        elif task == "source":
-            first = self.builder is None
-            self.builder = result
-            self.builder.device = DEVICE_IDS[self.device.get()]
-            archive, self.source = context
-            if self.source is None:
-                self.snapshot.set(Path(archive).name)
-            else:
-                source = self.source
-                self.snapshot.set(f"{source.label}  ·  {source.date}  ·  {display_size(source.size)}")
-            if self.custom is not None and len(self.article_modes()) == 1:
-                name, _mode, path = self.custom
-                self.custom = name, "intro", path
-            self.populate_topics()
-            self.set_busy(False)
-            if first or self.preset.get() != "Custom":
-                capacity = self.card_capacity.get()
-                self.apply_preset()
-                self.card_capacity.set(capacity)
-            else:
-                self.refresh()
-        elif task == "build":
+        if task == "build":
             self.refresh()
             folder = Path(result or context).resolve()
             try:
@@ -622,6 +794,7 @@ class CardPicker:
             messagebox.showinfo("pWiki Card Builder", "Wait for the current task to finish before closing.",
                                 parent=self.window)
         else:
+            self.remember()
             self.window.after_cancel(self.poll_id)
             self.window.destroy()
 
@@ -631,7 +804,22 @@ def main():
     parser.add_argument("--zim", type=Path, help="use an existing Wikipedia ZIM")
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--exe", type=Path, help="override the selected Windows reader")
+    parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.self_test:
+        try:
+            desktop.self_test()
+        except Exception:
+            if sys.stderr is None:
+                try:
+                    desktop.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+                    (desktop.CONFIG_DIR / "self-test.log").write_text(traceback.format_exc(), encoding="utf-8")
+                except OSError:
+                    pass
+            else:
+                traceback.print_exc()
+            raise SystemExit(1)
+        return
     window = tk.Tk()
     CardPicker(window, args.zim, args.cache, args.exe)
     window.mainloop()

@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
+import sys
 import tempfile
 import time
 from urllib.parse import urlencode, urlsplit
@@ -38,9 +40,18 @@ class KiwixSource:
     url: str
 
 
+def download_context():
+    context = ssl.create_default_context()
+    if hasattr(sys, "_MEIPASS"):
+        # Standalone Python builds may have no system certificate paths.
+        import certifi
+        context.load_verify_locations(certifi.where())
+    return context
+
+
 def _open(url, **headers):
     return urlopen(Request(url, headers={"User-Agent": "pWiki Card Builder/1", **headers}),
-                   timeout=30)
+                   timeout=30, context=download_context())
 
 
 def _read_xml(url, limit):

@@ -12,7 +12,7 @@ import tempfile
 
 from build_card import MODES, collect, load_titles
 from card_builder import (
-    ARCHIVE_NAME, EXECUTABLES, DEFAULT_OUTPUT, EXE_NAME, IN_CHECKOUT,
+    ARCHIVE_NAME, EXECUTABLES, DEFAULT_OUTPUT, EXE_NAME, FROZEN, IN_CHECKOUT,
     ROOT, CardBuilder, available_space, check_reader, format_size,
 )
 from kiwix_source import get_source, is_cached, list_sources
@@ -20,7 +20,10 @@ from pack import MAX_TEXT, clean, pack, sort_key
 from wikipedia import WikipediaZim
 
 
-DEFAULT_CACHE = (ROOT / "build" if IN_CHECKOUT else ROOT / "cache") / "zim"
+if FROZEN:
+    from desktop import DEFAULT_CACHE
+else:
+    DEFAULT_CACHE = (ROOT / "build" if IN_CHECKOUT else ROOT / "cache") / "zim"
 VITAL = "vital-1-000"
 DEFAULT_SOURCE = "wikipedia_en_top_mini"
 DEVICES = {

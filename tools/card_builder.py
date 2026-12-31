@@ -16,8 +16,9 @@ from urllib.request import Request, urlopen
 from card_packs import CATALOGUE_LIMIT, MODES, assemble_card, file_sha256, load_catalogue, load_custom, plan_card
 
 
-ROOT = Path(__file__).resolve().parent.parent
-IN_CHECKOUT = (ROOT / "Makefile").is_file()
+FROZEN = hasattr(sys, "_MEIPASS")
+ROOT = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parent.parent
+IN_CHECKOUT = not FROZEN and (ROOT / "Makefile").is_file()
 DEBUG_ROOT = Path("/srv/debug/pWiki")
 DEFAULT_CATALOGUE = (
     DEBUG_ROOT / "downloads/packs/catalogue.json" if IN_CHECKOUT else ROOT / "catalogue.json"
@@ -32,9 +33,9 @@ EXECUTABLES = {
 DEFAULT_CACHE = (
     Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     / "pWiki" / "packs"
-    if IN_CHECKOUT else ROOT / "cache" / "packs"
+    if IN_CHECKOUT or FROZEN else ROOT / "cache" / "packs"
 )
-DEFAULT_OUTPUT = Path.cwd() / "pWiki-card"
+DEFAULT_OUTPUT = (Path.home() if FROZEN else Path.cwd()) / "pWiki-card"
 PRESETS = {"128mb": ("128 MB card", 126_000_000), "1gb": ("1 GB card", 998_000_000)}
 EXE_NAME = "pWiki.exe"
 ARCHIVE_NAME = "Wikipedia.pwk"

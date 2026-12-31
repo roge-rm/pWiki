@@ -13,6 +13,7 @@ DESKTOP_FILES = (
     "tools/card_builder.py",
     "tools/card_packs.py",
     "tools/card_picker.py",
+    "tools/desktop.py",
     "tools/build_card.py",
     "tools/kiwix_source.py",
     "tools/pack.py",

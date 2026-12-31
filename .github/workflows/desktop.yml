@@ -1,0 +1,72 @@
+name: Desktop card builder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [desktop-builder]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            file: windows-x86_64.exe
+          - runner: ubuntu-24.04
+            file: linux-x86_64.AppImage
+          - runner: macos-15-intel
+            file: macos-x86_64.dmg
+          - runner: macos-15
+            file: macos-arm64.dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      PACKAGE: build/desktop/pWiki-card-builder-${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Get the readers and Python dependencies
+        shell: bash
+        run: |
+          mkdir -p build
+          curl -fLSs --retry 3 https://github.com/roge-rm/pWiki/releases/download/v0.8.0/pWiki-card-builder.zip -o build/kit.zip
+          python -m pip install --only-binary=:all: -r tools/requirements-desktop.txt
+          python -c "import tkinter, libzim.reader"
+      - name: Build the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          curl -fLSs --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o build/appimagetool
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  build/appimagetool" | sha256sum -c -
+          chmod +x build/appimagetool
+          curl -fLSs --retry 3 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o build/runtime-x86_64
+          python tools/package_desktop.py --kit build/kit.zip --appimagetool build/appimagetool --runtime-file build/runtime-x86_64
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$PACKAGE" --self-test
+      - name: Build the portable executable or disk image
+        if: runner.os != 'Linux'
+        run: python tools/package_desktop.py --kit build/kit.zip
+      - name: Check the portable executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $process = Start-Process $env:PACKAGE -ArgumentList '--self-test' -PassThru -Wait
+          exit $process.ExitCode
+      - name: Check the disk image
+        if: runner.os == 'macOS'
+        run: |
+          mount="$RUNNER_TEMP/pWiki"
+          hdiutil attach "$PACKAGE" -mountpoint "$mount" -readonly -nobrowse
+          trap 'hdiutil detach "$mount"' EXIT
+          "$mount/pWiki Card Builder.app/Contents/MacOS/pWiki Card Builder" --self-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pWiki-card-builder-${{ matrix.file }}
+          path: ${{ env.PACKAGE }}
+          if-no-files-found: error
