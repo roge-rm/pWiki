@@ -5,9 +5,10 @@
 #include "resources.h"
 
 #define MARGIN 4
-#define BODY_TOP 32
+#define BODY_TOP 16
 #define BUTTON_OFFSET 20
-#define FOOTER (BUTTON_OFFSET + 15)
+/* Room the four buttons take when they share the heading row. */
+#define BUTTON_GROUP 160
 #define LINE_CAPACITY 256
 #define PAGE_LINES 24
 #define HISTORY 16
@@ -46,7 +47,11 @@
 #define danaKeyO 0x1d
 #define danaKeyP 0x1e
 
+#define pinInputAreaOpen 0
+#define pinInputAreaClosed 1
+
 Err PINSetInputAreaState(UInt16 state) PINS_TRAP(0);
+UInt16 PINGetInputAreaState(void) PINS_TRAP(1);
 Err PINSetInputTriggerState(UInt16 state) PINS_TRAP(2);
 Err WinSetConstraintsSize(WinHandle window, Coord min_height, Coord preferred_height,
                          Coord max_height, Coord min_width, Coord preferred_width,
@@ -98,6 +103,8 @@ static UInt32 first_match, first_result;
 static PwChar query[PW_TITLE_MAX + 1];
 static Char results[PAGE_LINES][PW_TITLE_MAX + 1];
 static Boolean reading, dia, vfs, dana_keyboard;
+/* Set while pWiki has closed the input area and still has to reopen it. */
+static Boolean input_closed;
 static Int16 selected_link = -1;
 static const Char *status;
 static Location location, history[HISTORY];
@@ -107,6 +114,39 @@ static Line lines[PAGE_LINES];
 static Boolean collection_open(void)
 {
     return card.file || card.database;
+}
+
+/* Short wide screens, like the Dana's, keep the buttons beside the heading. */
+static Boolean wide(void)
+{
+    return width >= 320 && height <= 160;
+}
+
+static Coord heading_right(void)
+{
+    return wide() ? width - BUTTON_GROUP : width;
+}
+
+/* First line below the list or article. Button frames need two pixels. */
+static Coord body_bottom(void)
+{
+    return wide() ? height : height - BUTTON_OFFSET - 2;
+}
+
+static void close_input(void)
+{
+    if (dia && PINGetInputAreaState() == pinInputAreaOpen) {
+        PINSetInputAreaState(pinInputAreaClosed);
+        input_closed = true;
+    }
+}
+
+static void restore_input(void)
+{
+    if (input_closed) {
+        input_closed = false;
+        PINSetInputAreaState(pinInputAreaOpen);
+    }
 }
 
 static void close_collection(void)
@@ -301,6 +341,7 @@ static void open_card(void)
     LocalID id;
 
     close_collection();
+    restore_input();
     reading = false;
     history_count = result_count = 0;
     while (vfs && iterator != vfsIteratorStop && VFSVolumeEnumerate(&volume, &iterator) == errNone) {
@@ -473,7 +514,7 @@ static Boolean layout_page(Position start, Position *end, Boolean display)
             else if (line.kind == PW_PARAGRAPH)
                 gap = 2;
         }
-        if (rows && y + gap + line.height > height - FOOTER) {
+        if (rows && y + gap + line.height > body_bottom()) {
             position = start;
             break;
         }
@@ -558,6 +599,8 @@ static void open_article(UInt32 index, const Position *position)
         else
             history_first = (history_first + 1) & (HISTORY - 1);
     }
+    if (!reading)
+        close_input();
     article = chosen;
     location.index = index;
     location.position = position ? *position : article_start();
@@ -570,6 +613,7 @@ static void return_to_index(void)
 {
     reading = false;
     history_count = 0;
+    restore_input();
     load_results();
 }
 
@@ -620,6 +664,25 @@ static void draw_selection(Coord y, Coord row_height)
     WinPaintRectangle(&box, 0);
 }
 
+/* Top of the status overlay, moved up to cover any row it would cut. */
+static Coord status_top(void)
+{
+    Coord y = body_bottom() - index_height + 1;
+    UInt16 i;
+
+    if (reading) {
+        for (i = 0; i < line_count; ++i) {
+            if (lines[i].y < y && lines[i].y + lines[i].height > y)
+                return lines[i].y;
+        }
+    } else {
+        i = (y - BODY_TOP) / index_height;
+        if (i < result_count)
+            y = BODY_TOP + i * index_height;
+    }
+    return y;
+}
+
 static void draw_content(void)
 {
     RectangleType box;
@@ -630,14 +693,14 @@ static void draw_content(void)
 
     WinPushDrawState();
     FntSetFont(stdFont);
-    // Leave two pixels above the controls for the native button frames.
-    RctSetRectangle(&box, 0, BODY_TOP - 2, width, height - BODY_TOP - BUTTON_OFFSET);
+    // Start below the frames of buttons on the heading row.
+    RctSetRectangle(&box, 0, BODY_TOP - 1, width, body_bottom() - BODY_TOP + 1);
     WinEraseRectangle(&box, 0);
     if (reading) {
         FntSetFont(boldFont);
         copy_title(title, article.title);
-        WinDrawTruncChars(title, StrLen(title), MARGIN, 16, width - 2 * MARGIN);
-        WinDrawLine(MARGIN, 28, width - MARGIN - 1, 28);
+        WinDrawTruncChars(title, StrLen(title), MARGIN, 1, heading_right() - 2 * MARGIN);
+        WinDrawLine(MARGIN, 13, heading_right() - MARGIN - 1, 13);
         for (i = 0; i < line_count; ++i) {
             const Line *line = &lines[i];
             FntSetFont(line->kind == PW_HEADING ? boldFont : stdFont);
@@ -660,6 +723,11 @@ static void draw_content(void)
         enable(PrevButton, before(article_start(), location.position));
         enable(NextButton, next_page.offset < article.end);
     } else {
+        if (!collection_open()) {
+            FntSetFont(boldFont);
+            WinDrawChars("pWiki", 5, MARGIN, 1);
+            FntSetFont(stdFont);
+        }
         for (i = 0; i < result_count; ++i) {
             y = BODY_TOP + i * index_height;
             if (i == selection) {
@@ -680,8 +748,13 @@ static void draw_content(void)
         enable(NextButton, more);
     }
     FntSetFont(stdFont);
-    if (status)
-        WinDrawTruncChars(status, StrLen(status), MARGIN, height - FOOTER + 1, width - 2 * MARGIN);
+    if (status) {
+        y = status_top();
+        RctSetRectangle(&box, 0, y, width, body_bottom() - y);
+        WinEraseRectangle(&box, 0);
+        WinDrawTruncChars(status, StrLen(status), MARGIN, body_bottom() - index_height + 1,
+                          width - 2 * MARGIN);
+    }
     WinPopDrawState();
 }
 
@@ -709,7 +782,7 @@ static void resize(void)
         OpenButton, PacksButton, PrevButton, NextButton, BackButton, FindButton
     };
     RectangleType box;
-    Coord old_width = width, old_height = height, x, y;
+    Coord old_width = width, old_height = height, x;
     UInt16 i, object;
     FontID prior;
 
@@ -717,21 +790,29 @@ static void resize(void)
     RctSetRectangle(&box, 0, 0, width, height);
     WinSetWindowBounds(FrmGetWindowHandle(form), &box);
     FldGetBounds(find, &box);
-    box.extent.x = width - 34;
+    // The field ends before the Graffiti shift indicator.
+    box.extent.x = heading_right() - 44;
     FldSetBounds(find, &box);
+    for (i = 0; i < FrmGetNumberOfObjects(form); ++i) {
+        if (FrmGetObjectType(form, i) == frmGraffitiStateObj)
+            FrmSetObjectPosition(form, i, heading_right() - 12, 2);
+    }
     for (i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
         object = FrmGetObjectIndex(form, buttons[i]);
-        FrmGetObjectPosition(form, object, &x, &y);
         if (buttons[i] == PrevButton)
             x = width - 78;
         else if (buttons[i] == NextButton)
             x = width - 39;
-        FrmSetObjectPosition(form, object, x, height - BUTTON_OFFSET);
+        else if (buttons[i] == OpenButton || buttons[i] == BackButton)
+            x = wide() ? width - 156 : 3;
+        else
+            x = wide() ? width - 118 : 39;
+        FrmSetObjectPosition(form, object, x, wide() ? 1 : height - BUTTON_OFFSET);
     }
     prior = FntSetFont(stdFont);
     index_height = FntLineHeight() + 1;
     FntSetFont(prior);
-    index_limit = (height - FOOTER - BODY_TOP) / index_height;
+    index_limit = (body_bottom() - BODY_TOP) / index_height;
     if (!index_limit)
         index_limit = 1;
     if (index_limit > PAGE_LINES)
@@ -807,11 +888,24 @@ static Boolean action(UInt16 control)
     }
 }
 
+/* Messages about a missing collection stay until one opens. */
+static Boolean dismiss(void)
+{
+    if (!status || !collection_open())
+        return false;
+    status = NULL;
+    draw_content();
+    return true;
+}
+
 static Boolean tap(Coord y)
 {
     UInt16 i;
 
-    if (y < BODY_TOP || y >= height - FOOTER || !collection_open())
+    // A tap on the message only dismisses it.
+    if (dismiss() && y >= status_top() && y < body_bottom())
+        return true;
+    if (y < BODY_TOP || y >= body_bottom() || !collection_open())
         return false;
     if (!reading) {
         i = (y - BODY_TOP) / index_height;
@@ -895,6 +989,7 @@ static Boolean dana_shortcut(const EventType *event)
     } else if (!(event->data.keyDown.modifiers & (controlKeyMask | commandKeyMask))) {
         return false;
     }
+    dismiss();
     switch (chr) {
     case 'o': case 'O': case 0x0f:
         return action(OpenButton);
@@ -932,6 +1027,8 @@ static Boolean key(EventPtr event)
         }
     }
 
+    // Navigator releases ignored above leave the message up.
+    dismiss();
     switch (chr) {
     case vchrRockerUp:
     case vchrRockerDown:
@@ -1039,6 +1136,9 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
             FrmSetEventHandler(form, handle_form);
             find = FrmGetObjectPtr(form, FrmGetObjectIndex(form, FindField));
         } else if ((UInt16)event.eType == winDisplayChangedEvent && form) {
+            // Reopened by hand, so it is left as the user has it from here.
+            if (input_closed && PINGetInputAreaState() == pinInputAreaOpen)
+                input_closed = false;
             resize();
             draw_form();
         } else {
@@ -1046,6 +1146,7 @@ UInt32 PilotMain(UInt16 command, MemPtr params, UInt16 flags)
                               event.eType == winEnterEvent) &&
                 VFSVolumeInfo(card.volume, &volume) == vfsErrVolumeBadRef) {
                 close_collection();
+                restore_input();
                 reading = false;
                 result_count = history_count = 0;
                 status = "Insert a card and tap Open.";

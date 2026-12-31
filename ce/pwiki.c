@@ -9,34 +9,41 @@
 #endif
 #include "../core/archive.h"
 
-#define RESULTS 12
-#define PAGE_LINES 24
+// Enough rows for an 800x600 screen.
+#define RESULTS 40
+#define PAGE_LINES 48
 #define LINE_MAX 256
 #define PAGE_HISTORY 64
 #define HISTORY 16
-#define TOOLBAR 24
-#define BAR_HEIGHT (reading && narrow ? 2 * TOOLBAR : TOOLBAR)
-#define ARTICLE_TOP (BAR_HEIGHT + 6)
-#define INDEX_TOP (TOOLBAR + 28)
-#define FOOTER 18
+#define STATUS_HEIGHT 18
 #define MARGIN 8
 #ifdef PWIKI_WINDOWS_MOBILE
+#define TOOLBAR 28
+#define BAR_HEIGHT TOOLBAR
+#define INDEX_TOP (TOOLBAR + 2)
 #define SEARCH_STEP 22
 #else
+#define TOOLBAR 24
+// Narrow windows use a second row for article buttons or the search field.
+#define BAR_HEIGHT (narrow && (reading || card.handle != INVALID_HANDLE_VALUE) ? \
+                    2 * TOOLBAR : TOOLBAR)
+#define INDEX_TOP ((narrow ? 2 * TOOLBAR : TOOLBAR) + 2)
 #define SEARCH_STEP 16
+#define FIELD_LEFT 40
 #endif
+#define ARTICLE_TOP (BAR_HEIGHT + 6)
 #define APP_ICON 1
 #define FIND_FIELD 100
 #define FIRST_BUTTON 101
 
-enum { BACK, PREV, NEXT, FIND, PACKS, OPEN, QUIT, BUTTON_COUNT };
+enum { BACK, PREV, NEXT, FIND, PACKS, OPEN, HELP, QUIT, BUTTON_COUNT };
 
 static const struct {
     const WCHAR *label;
     int width;
 } buttons[BUTTON_COUNT] = {
     {L"Back", 43}, {L"Prev", 40}, {L"Next", 42}, {L"Find", 42},
-    {L"Packs", 51}, {L"Open", 47}, {L"X", 23}
+    {L"Packs", 51}, {L"Open", 47}, {L"?", 20}, {L"X", 23}
 };
 
 typedef struct {
@@ -74,7 +81,8 @@ typedef struct {
 } TextReader;
 
 static const WCHAR class_name[] = L"pWiki";
-static const WCHAR *status = L"Tap Open to choose a file.";
+static const WCHAR no_file[] = L"Tap Open to choose a file.";
+static const WCHAR *status = no_file;
 static CardFile card = {INVALID_HANDLE_VALUE, 0};
 static PwArchive archive;
 static PwArticle article;
@@ -97,7 +105,8 @@ static int title_right;
 
 #ifdef PWIKI_WINDOWS_MOBILE
 #define KEYS_BUTTON 120
-static HWND keys;
+#define MENU_BUTTON 121
+static HWND keys, menu_button;
 
 static BOOL mobile_area(RECT *area)
 {
@@ -391,7 +400,7 @@ static BOOL layout_page(HDC dc, const RECT *area, TextPosition start,
     Line line;
     TextPosition position = start;
     int count, used = 0;
-    int available = area->bottom - ARTICLE_TOP - FOOTER;
+    int available = area->bottom - ARTICLE_TOP;
 
     reader.offset = 0;
     if (show) {
@@ -665,6 +674,41 @@ static BOOL has_packs(void)
     return archive.search_count < archive.count;
 }
 
+#ifdef PWIKI_WINDOWS_MOBILE
+static void place_button(HWND button, int *right, int width, BOOL visible)
+{
+    if (visible) {
+        *right -= width;
+        MoveWindow(button, *right, 1, width - 2, TOOLBAR - 3, TRUE);
+    }
+    ShowWindow(button, visible ? SW_SHOWNA : SW_HIDE);
+}
+
+static void layout_controls(HWND window)
+{
+    RECT area;
+    BOOL loaded = card.handle != INVALID_HANDLE_VALUE;
+    BOOL searching = loaded && !reading;
+    int right;
+
+    GetClientRect(window, &area);
+    right = area.right;
+    SetWindowText(toolbar[PREV], narrow ? L"<" : buttons[PREV].label);
+    SetWindowText(toolbar[NEXT], narrow ? L">" : buttons[NEXT].label);
+    SetWindowText(keys, narrow ? L"Keys" : L"Keyboard");
+    place_button(menu_button, &right, 44, TRUE);
+    place_button(toolbar[OPEN], &right, buttons[OPEN].width, !loaded);
+    place_button(toolbar[FIND], &right, 36, reading);
+    place_button(toolbar[NEXT], &right, narrow ? 28 : buttons[NEXT].width, loaded);
+    place_button(toolbar[PREV], &right, narrow ? 28 : buttons[PREV].width, loaded);
+    place_button(toolbar[BACK], &right, 41, reading);
+    place_button(keys, &right, narrow ? 42 : 74, searching);
+    title_right = searching ? 0 : right;
+    if (searching)
+        MoveWindow(edit, 2, 2, right - 4, TOOLBAR - 5, TRUE);
+    ShowWindow(edit, searching ? SW_SHOWNA : SW_HIDE);
+}
+#else
 static void layout_controls(HWND window)
 {
     RECT area;
@@ -691,13 +735,11 @@ static void layout_controls(HWND window)
     }
     if (!reading || !narrow)
         title_right = left;
-#ifdef PWIKI_WINDOWS_MOBILE
-    MoveWindow(keys, 2, TOOLBAR + 2, 72, 24, TRUE);
-    ShowWindow(keys, !reading && loaded ? SW_SHOWNA : SW_HIDE);
-#endif
-    MoveWindow(edit, 76, TOOLBAR + 4, area.right - 76 - MARGIN, 20, TRUE);
-    ShowWindow(edit, !reading && card.handle != INVALID_HANDLE_VALUE ? SW_SHOWNA : SW_HIDE);
+    width = (narrow ? area.right - MARGIN : title_right - 4) - FIELD_LEFT;
+    MoveWindow(edit, FIELD_LEFT, narrow ? TOOLBAR + 2 : 2, width, 20, TRUE);
+    ShowWindow(edit, !reading && loaded ? SW_SHOWNA : SW_HIDE);
 }
+#endif
 
 static void refresh(HWND window)
 {
@@ -716,6 +758,34 @@ static void focus_reader(HWND window)
     SetFocus(reading || card.handle == INVALID_HANDLE_VALUE ? window : edit);
 }
 
+// Called before a key or tap is handled, so a new message stays up.
+static void dismiss_status(HWND window)
+{
+    const WCHAR *idle = card.handle == INVALID_HANDLE_VALUE ? no_file : NULL;
+
+    if (status != idle) {
+        status = idle;
+        InvalidateRect(window, NULL, TRUE);
+    }
+}
+
+#ifndef PWIKI_WINDOWS_MOBILE
+static void show_help(HWND window)
+{
+    MessageBox(window,
+               L"Up/Down: select a title or turn pages\n"
+               L"Page Up/Down: turn pages\n"
+               L"Tab / Shift+Tab: next or previous link\n"
+               L"Enter: read a title or follow a link\n"
+               L"Esc: back, or clear Find, or exit\n"
+               L"Ctrl+O: open a file\n"
+               L"Ctrl+F: find a title\n"
+               L"Ctrl+P: topic packs",
+               class_name, MB_OK);
+    focus_reader(window);
+}
+#endif
+
 static void draw_line(HDC dc, const WCHAR *text, RECT *line)
 {
     DrawText(dc, text, -1, line, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
@@ -731,7 +801,7 @@ static void draw_band(HDC dc, const WCHAR *text, RECT *band, int background, int
     SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
 }
 
-static void draw_article(HDC dc, const RECT *area, int bottom)
+static void draw_article(HDC dc, const RECT *area)
 {
     RECT rect;
     int i, y;
@@ -739,13 +809,13 @@ static void draw_article(HDC dc, const RECT *area, int bottom)
     HGDIOBJ old_font;
 
     y = ARTICLE_TOP;
-    for (i = 0; i < line_count && y < bottom; ++i) {
+    for (i = 0; i < line_count && y < area->bottom; ++i) {
         line = &lines[i];
         rect.left = MARGIN;
         rect.right = area->right - MARGIN;
         rect.top = y;
         y += line->height;
-        rect.bottom = y < bottom ? y : bottom;
+        rect.bottom = y < area->bottom ? y : area->bottom;
         if (link_row >= 0 && line->offset == lines[link_row].offset) {
             FillRect(dc, &rect, GetSysColorBrush(COLOR_HIGHLIGHT));
             SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
@@ -768,7 +838,6 @@ static void draw_screen(HWND window, HDC dc)
     RECT area, line;
     int i;
     HGDIOBJ old_font;
-    const WCHAR *hint;
 
     GetClientRect(window, &area);
     SetBkMode(dc, TRANSPARENT);
@@ -777,21 +846,24 @@ static void draw_screen(HWND window, HDC dc)
     FillRect(dc, &line, GetSysColorBrush(COLOR_BTNFACE));
     SetRect(&line, 0, BAR_HEIGHT - 1, area.right, BAR_HEIGHT);
     FillRect(dc, &line, GetSysColorBrush(COLOR_BTNSHADOW));
+#ifdef PWIKI_WINDOWS_MOBILE
+    SetRect(&line, 3, 0, title_right - 2, TOOLBAR - 1);
+#else
     SetRect(&line, MARGIN, 0, title_right - MARGIN, TOOLBAR - 1);
+#endif
     old_font = bold ? SelectObject(dc, bold) : NULL;
-    if (title_right >= 56)
+    if (title_right >= 56 && (reading || narrow || card.handle == INVALID_HANDLE_VALUE))
         draw_line(dc, reading ? (const WCHAR *)article.title : class_name, &line);
     if (old_font)
         SelectObject(dc, old_font);
 
-    hint = L"Ctrl+O  Open";
     if (reading) {
-        draw_article(dc, &area, area.bottom - FOOTER);
-        hint = L"Up/Down  Page    Tab  Link    Enter  Open    Esc  Back";
+        draw_article(dc, &area);
     } else if (card.handle != INVALID_HANDLE_VALUE) {
 #ifndef PWIKI_WINDOWS_MOBILE
-        SetRect(&line, MARGIN, TOOLBAR + 4, 76, TOOLBAR + 24);
-        draw_line(dc, L"Find title", &line);
+        SetRect(&line, MARGIN, narrow ? TOOLBAR : 0, FIELD_LEFT,
+                (narrow ? 2 * TOOLBAR : TOOLBAR) - 1);
+        draw_line(dc, L"Find", &line);
 #endif
         for (i = 0; i < result_count; ++i) {
             SetRect(&line, MARGIN, INDEX_TOP + i * SEARCH_STEP, area.right - MARGIN,
@@ -804,15 +876,13 @@ static void draw_screen(HWND window, HDC dc)
                 draw_line(dc, (const WCHAR *)results[i].title, &line);
             }
         }
-        hint = has_packs() ? L"Up/Down  Select    Enter  Read    Ctrl+P  Packs"
-                           : L"Up/Down  Select    Enter  Read";
     }
 
-#ifdef PWIKI_WINDOWS_MOBILE
-    hint = reading ? L"Prev / Next   Turn pages" : L"Tap a title to read";
-#endif
-    SetRect(&line, 0, area.bottom - FOOTER, area.right, area.bottom);
-    draw_band(dc, status ? status : hint, &line, COLOR_BTNFACE, COLOR_BTNTEXT);
+    // Drawn over the page so that the layout stays the same without it.
+    if (status) {
+        SetRect(&line, 0, area.bottom - STATUS_HEIGHT, area.right, area.bottom);
+        draw_band(dc, status, &line, COLOR_BTNFACE, COLOR_BTNTEXT);
+    }
 }
 
 static void tap_reader(HWND window, int x, int y)
@@ -821,7 +891,7 @@ static void tap_reader(HWND window, int x, int y)
     int i, bottom, row;
 
     GetClientRect(window, &area);
-    if (x < MARGIN || x >= area.right - MARGIN || y < TOOLBAR || y >= area.bottom - FOOTER)
+    if (x < MARGIN || x >= area.right - MARGIN || y < TOOLBAR)
         return;
     if (!reading) {
         if (y < INDEX_TOP)
@@ -869,6 +939,11 @@ static void run_command(HWND window, int command)
     case OPEN:
         choose_file(window);
         break;
+#ifndef PWIKI_WINDOWS_MOBILE
+    case HELP:
+        show_help(window);
+        break;
+#endif
     case QUIT:
         SendMessage(window, WM_CLOSE, 0, 0);
         return;
@@ -878,12 +953,33 @@ static void run_command(HWND window, int command)
     refresh(window);
 }
 
+#ifdef PWIKI_WINDOWS_MOBILE
+static void show_menu(HWND window)
+{
+    RECT bounds;
+    HMENU menu = CreatePopupMenu();
+
+    if (!menu)
+        return;
+    if (has_packs())
+        AppendMenu(menu, MF_STRING, FIRST_BUTTON + PACKS, L"Packs");
+    AppendMenu(menu, MF_STRING, FIRST_BUTTON + OPEN, L"Open...");
+    AppendMenu(menu, MF_STRING, FIRST_BUTTON + QUIT, L"Exit");
+    if (GetWindowRect(menu_button, &bounds))
+        TrackPopupMenuEx(menu, TPM_RIGHTALIGN | TPM_TOPALIGN,
+                         bounds.right, bounds.bottom, window, NULL);
+    DestroyMenu(menu);
+    focus_reader(window);
+}
+#endif
+
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARAM value)
 {
     PAINTSTRUCT paint;
+    const WCHAR *message_before;
     RECT area;
     HDC dc;
-    BOOL was_reading;
+    BOOL was_reading, on_status;
     int command;
 
     switch (message) {
@@ -901,41 +997,62 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
         if (!edit || key == SIZE_MINIMIZED)
             return 0;
         GetClientRect(window, &area);
+#ifdef PWIKI_WINDOWS_MOBILE
+        narrow = area.right < 300;
+#else
         narrow = area.right < 400;
-        result_limit = (area.bottom - FOOTER - INDEX_TOP) / SEARCH_STEP;
+#endif
+        result_limit = (area.bottom - INDEX_TOP) / SEARCH_STEP;
         if (result_limit < 1)
             result_limit = 1;
         if (result_limit > RESULTS)
             result_limit = RESULTS;
         if (result_row >= result_limit)
             result_row = result_limit - 1;
+        /* Reloading clears the message, so put it back afterwards. */
+        message_before = status;
         if (reading) {
             page_history_start = page_history_count = 0;
             load_page(window);
         } else if (card.handle != INVALID_HANDLE_VALUE)
             search_results();
+        if (!status)
+            status = message_before;
         layout_controls(window);
         refresh(window);
         return 0;
     case WM_COMMAND:
+        command = LOWORD(key) - FIRST_BUTTON;
 #ifdef PWIKI_WINDOWS_MOBILE
+        if (LOWORD(key) == MENU_BUTTON && HIWORD(key) == BN_CLICKED) {
+            dismiss_status(window);
+            show_menu(window);
+            return 0;
+        }
+        if (!value && (command == PACKS || command == OPEN || command == QUIT)) {
+            dismiss_status(window);
+            run_command(window, command);
+            return 0;
+        }
         if (LOWORD(key) == KEYS_BUTTON && HIWORD(key) == BN_CLICKED) {
+            dismiss_status(window);
             SetFocus(edit);
             SipShowIM(mobile_area(&area) ? SIPF_OFF : SIPF_ON);
             resize_mobile(window);
             return 0;
         }
 #endif
-        command = LOWORD(key) - FIRST_BUTTON;
         if (LOWORD(key) == FIND_FIELD && HIWORD(key) == EN_CHANGE) {
             search();
             refresh(window);
         } else if (command >= 0 && command < BUTTON_COUNT && HIWORD(key) == BN_CLICKED &&
                    (HWND)value == toolbar[command]) {
+            dismiss_status(window);
             run_command(window, command);
         }
         return 0;
     case WM_KEYDOWN:
+        dismiss_status(window);
         if (GetKeyState(VK_CONTROL) < 0) {
             if (key == 'O')
                 run_command(window, OPEN);
@@ -943,6 +1060,10 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
                 run_command(window, PACKS);
             else if (key == 'F' && reading)
                 run_command(window, FIND);
+#ifndef PWIKI_WINDOWS_MOBILE
+            else if (key == 'H')
+                show_help(window);
+#endif
             return 0;
         }
         was_reading = reading;
@@ -961,6 +1082,13 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
         refresh(window);
         return 0;
     case WM_LBUTTONDOWN:
+        GetClientRect(window, &area);
+        on_status = status && (short)HIWORD(value) >= area.bottom - STATUS_HEIGHT;
+        dismiss_status(window);
+        if (on_status) {
+            focus_reader(window);
+            return 0;
+        }
         was_reading = reading;
         tap_reader(window, (short)LOWORD(value), (short)HIWORD(value));
         if (was_reading != reading)
@@ -989,6 +1117,10 @@ static BOOL create_controls(HWND window, HINSTANCE instance)
     int i;
 
     for (i = 0; i < BUTTON_COUNT; ++i) {
+#ifdef PWIKI_WINDOWS_MOBILE
+        if (i == PACKS || i == HELP || i == QUIT)
+            continue;
+#endif
         toolbar[i] = CreateWindow(L"BUTTON", buttons[i].label, WS_CHILD | BS_PUSHBUTTON,
                                   0, 0, 0, 0, window, (HMENU)(FIRST_BUTTON + i), instance, NULL);
         if (!toolbar[i])
@@ -997,7 +1129,9 @@ static BOOL create_controls(HWND window, HINSTANCE instance)
 #ifdef PWIKI_WINDOWS_MOBILE
     keys = CreateWindow(L"BUTTON", L"Keyboard", WS_CHILD | BS_PUSHBUTTON,
                         0, 0, 0, 0, window, (HMENU)KEYS_BUTTON, instance, NULL);
-    if (!keys)
+    menu_button = CreateWindow(L"BUTTON", L"Menu", WS_CHILD | BS_PUSHBUTTON,
+                               0, 0, 0, 0, window, (HMENU)MENU_BUTTON, instance, NULL);
+    if (!keys || !menu_button)
         return FALSE;
 #endif
     edit = CreateWindow(L"EDIT", L"", WS_CHILD | WS_BORDER | ES_AUTOHSCROLL,
@@ -1024,6 +1158,10 @@ static BOOL edit_shortcut(const MSG *message)
     case 'O':
     case 'P':
         return GetKeyState(VK_CONTROL) < 0;
+#ifndef PWIKI_WINDOWS_MOBILE
+    case 'H':
+        return GetKeyState(VK_CONTROL) < 0;
+#endif
     }
     return FALSE;
 }
@@ -1081,6 +1219,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR command, int s
         if (edit_shortcut(&message)) {
             SendMessage(window, WM_KEYDOWN, message.wParam, message.lParam);
         } else {
+            if (message.hwnd == edit &&
+                (message.message == WM_KEYDOWN || message.message == WM_LBUTTONDOWN))
+                dismiss_status(window);
             TranslateMessage(&message);
             DispatchMessage(&message);
         }

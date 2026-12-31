@@ -53,7 +53,9 @@ For Windows, the builder puts the matching `pWiki.exe` in the output folder. If 
 ### Windows Mobile
 
 1. Copy `Wikipedia.pwk` and `pWiki.exe` from the output folder to the same folder on the device or card.
-2. Start `pWiki.exe` in **File Explorer**. It opens the collection beside it. Tap **Keyboard** to show or hide the on-screen keyboard.
+2. Start `pWiki.exe` in **File Explorer**. It opens the collection beside it.
+
+Tap **Menu** for **Packs**, **Open...** and **Exit**. On narrow screens, **Keys** toggles the on-screen keyboard and **&lt;** and **&gt;** turn pages. Wider screens show **Keyboard**, **Prev** and **Next**.
 
 ### Palm OS
 
@@ -66,12 +68,14 @@ Open **pWiki** from **Applications**. It looks on the card first, then in intern
 
 ## Read articles
 
-- Type the start of a title in the search box and tap a match. The box is labelled **Find title** on Windows CE and **Find** on Palm OS. On Windows Mobile it’s beside **Keyboard**.
+This describes the readers [built from source](#build-from-source). Version 0.8.0 and the desktop test builds have the same features in an older layout with more rows of controls, and don't have the shortcut list or close the Palm TX input area for you.
+
+- Type the start of a title in the search box and tap a match. It's in the top row, labelled **Find** except on Windows Mobile.
 - **Packs** lists the topics in the collection.
 - Tap a link to follow it. Links to articles that aren't in your collection still show the title.
 - **Prev** and **Next** page through matching titles or the open article. **Back** goes to the previous article and **Find** returns to the title list.
 
-On the Palm TX, close the input area to see more of the page. On the AlphaSmart Dana, pWiki uses the full 560 × 160 screen.
+On the Palm TX, the input area closes when you open an article and comes back with the title list. On the AlphaSmart Dana, pWiki uses the full 560 × 160 screen.
 
 ### Keyboard
 
@@ -86,6 +90,7 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 | Ctrl+O | Open a collection | Open the collection on the card |
 | Ctrl+F | Title list | Title list |
 | Ctrl+P | Packs | Packs |
+| Ctrl+H | List the shortcuts on a Handheld PC, same as **?** | |
 
 ## Screenshots
 
@@ -99,11 +104,11 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 
 | HP Jornada 720 with Hydrogen selected |
 | --- |
-| <img src="doc/screenshots/jornada-720-article.png" alt="Hydrogen selected in Chemical elements on the HP Jornada 720" width="640"> |
+| <img src="doc/screenshots/jornada-720-article.png" alt="Hydrogen selected in the Elements topic on the HP Jornada 720" width="640"> |
 
-| Windows Mobile 6.5 Professional article | Windows Mobile 6.5 Professional keyboard |
-| --- | --- |
-| <img src="doc/screenshots/wm-carbon.png" alt="Carbon on Windows Mobile 6.5 Professional" width="240"> | <img src="doc/screenshots/wm-keys.png" alt="Title list above the on-screen keyboard on Windows Mobile 6.5 Professional" width="240"> |
+| Windows Mobile 6.5 portrait | On-screen keyboard | Landscape |
+| --- | --- | --- |
+| <img src="doc/screenshots/wm-carbon.png" alt="Carbon with the compact toolbar on Windows Mobile 6.5 Professional" width="240"> | <img src="doc/screenshots/wm-keys.png" alt="Title list above the on-screen keyboard" width="240"> | <img src="doc/screenshots/wm-land.png" alt="Carbon with Prev and Next in landscape" width="320"> |
 
 | Palm IIIxe reading from internal memory |
 | --- |
@@ -111,15 +116,15 @@ On the Palm TX, close the input area to see more of the page. On the AlphaSmart 
 
 | Palm TX launcher | Palm TX title list | Palm TX article |
 | --- | --- | --- |
-| <img src="doc/screenshots/palm-tx-launcher.png" alt="pWiki icon in the Palm TX Applications launcher" width="200"> | <img src="doc/screenshots/palm-tx-title-list.png" alt="Title list on the Palm TX with the keyboard open" width="200"> | <img src="doc/screenshots/palm-tx-reading.png" alt="Actinium on the Palm TX with the input area closed" width="200"> |
+| <img src="doc/screenshots/palm-tx-launcher.png" alt="pWiki icon in the Palm TX Applications launcher" width="200"> | <img src="doc/screenshots/palm-tx-title-list.png" alt="Title list on the Palm TX with the keyboard open" width="200"> | <img src="doc/screenshots/palm-tx-reading.png" alt="Hydrogen on the Palm TX with the input area closed" width="200"> |
 
 | Palm m125 | Sony CLIÉ SL10 | Sony CLIÉ TG50 |
 | --- | --- | --- |
-| <img src="doc/screenshots/palm-m125-launcher.png" alt="Monochrome pWiki launcher icon on the Palm m125" width="160"> | <img src="doc/screenshots/palm-sl10-radium.png" alt="Radium on the Sony CLIÉ SL10" width="160"> | <img src="doc/screenshots/palm-tg50-chemical-elements.png" alt="Chemical elements on the Sony CLIÉ TG50" width="160"> |
+| <img src="doc/screenshots/palm-m125-launcher.png" alt="Monochrome pWiki launcher icon on the Palm m125" width="160"> | <img src="doc/screenshots/palm-sl10-radium.png" alt="Radium on the Sony CLIÉ SL10" width="160"> | <img src="doc/screenshots/palm-tg50-chemical-elements.png" alt="The Elements topic on the Sony CLIÉ TG50" width="160"> |
 
 | AlphaSmart Dana with a link selected |
 | --- |
-| <img src="doc/screenshots/palm-dana-keyboard.png" alt="The Radium link selected on the full-width AlphaSmart Dana display" width="560"> |
+| <img src="doc/screenshots/palm-dana-keyboard.png" alt="The Hydrogen link selected on the full-width AlphaSmart Dana display" width="560"> |
 
 ## Build from source
 
